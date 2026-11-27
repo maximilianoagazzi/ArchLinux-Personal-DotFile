@@ -1,0 +1,55 @@
+# Mocha Purple Neutral btop theme
+# Palette source: ~/.config/palette/palette.conf
+# No own background; btop inherits foot's near-black background with a subtle
+# violet cast. Purple accents remain restrained and text contrast stays high.
+
+theme[main_bg]=""
+theme[main_fg]="#ffffff"
+theme[title]="#ffffff"
+theme[hi_fg]="#b4befe"
+theme[selected_bg]="#493953"
+theme[selected_fg]="#ffffff"
+theme[inactive_fg]="#616161"
+theme[proc_misc]="#e6e6e6"
+
+theme[cpu_box]="#24acd4"
+theme[mem_box]="#b18cc8"
+theme[net_box]="#13c299"
+theme[proc_box]="#616161"
+theme[div_line]="#313244"
+
+theme[temp_start]="#47b413"
+theme[temp_mid]="#e3c401"
+theme[temp_end]="#f62b5a"
+
+theme[cpu_start]="#24acd4"
+theme[cpu_mid]="#b4befe"
+theme[cpu_end]="#ff4d51"
+
+theme[free_start]="#47b413"
+theme[free_mid]="#b4befe"
+theme[free_end]="#5dc5f8"
+
+theme[cached_start]="#b18cc8"
+theme[cached_mid]="#e9e836"
+theme[cached_end]="#5dc5f8"
+
+theme[available_start]="#24acd4"
+theme[available_mid]="#b4befe"
+theme[available_end]="#35d450"
+
+theme[used_start]="#b18cc8"
+theme[used_mid]="#b4befe"
+theme[used_end]="#ff4d51"
+
+theme[download_start]="#24acd4"
+theme[download_mid]="#b4befe"
+theme[download_end]="#24dfc4"
+
+theme[upload_start]="#13c299"
+theme[upload_mid]="#b4befe"
+theme[upload_end]="#cba9df"
+
+theme[process_start]="#47b413"
+theme[process_mid]="#b4befe"
+theme[process_end]="#f62b5a"

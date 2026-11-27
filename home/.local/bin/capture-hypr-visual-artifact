@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+for command in hyprctl grim; do
+    if ! command -v "$command" >/dev/null 2>&1; then
+        printf 'Falta el comando requerido: %s\n' "$command" >&2
+        exit 1
+    fi
+done
+
+root="${XDG_DATA_HOME:-$HOME/.local/share}/hypr-visual-artifact-captures"
+stamp=$(date +%Y%m%d-%H%M%S)
+out="$root/$stamp"
+mkdir -p -- "$out"
+chmod 700 "$root" "$out"
+
+capture_state() {
+    local suffix=$1
+    hyprctl clients -j >"$out/clients-$suffix.json"
+    hyprctl layers -j >"$out/layers-$suffix.json"
+    hyprctl monitors -j >"$out/monitors-$suffix.json"
+    grim "$out/screen-$suffix.png"
+}
+
+capture_state before
+printf 'Captura inicial guardada en %s\n' "$out"
+read -r -p 'Ahora mueve el cursor (sin hacer clic); cuando termines, pulsa Enter para la segunda captura. '
+capture_state after
+printf 'Captura final guardada. Archivos en: %s\n' "$out"

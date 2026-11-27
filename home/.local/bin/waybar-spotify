@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -u
+
+PLAYER=spotify
+STATE_FILE="${XDG_RUNTIME_DIR:-/tmp}/waybar-spotify-volume"
+
+has_player() {
+    playerctl -l 2>/dev/null | grep -Fxq "$PLAYER"
+}
+
+json() {
+    python3 -c 'import json,sys; print(json.dumps({"text":sys.argv[1],"tooltip":sys.argv[2]}, ensure_ascii=False))' "$1" "${2:-}"
+}
+
+render() {
+    local kind="$1" status="" artist="" title="" text="" volume=""
+    has_player || return 0
+    status=$(playerctl -p "$PLAYER" status 2>/dev/null || true)
+    case "$kind" in
+        prev) text="⏮" ;;
+        next) text="⏭" ;;
+        play) [[ "$status" == Playing ]] && text=$'\uf04c' || text=$'\uf04b' ;;
+        mute)
+            volume=$(playerctl -p "$PLAYER" volume 2>/dev/null || printf '0')
+            if awk -v v="$volume" 'BEGIN { exit !(v > 0) }'; then text=$'\uf028'; else text=$'\uf6a9'; fi
+            ;;
+        info)
+            artist=$(playerctl -p "$PLAYER" metadata artist 2>/dev/null || true)
+            title=$(playerctl -p "$PLAYER" metadata title 2>/dev/null || true)
+            if [[ -n "$artist" && -n "$title" ]]; then
+                text="$title — $artist"
+            elif [[ -n "$title" ]]; then
+                text="$title"
+            else
+                text="Spotify · sin reproducción"
+            fi
+            ;;
+        *) return 2 ;;
+    esac
+    json "$text" "${title:+$title — }$artist${artist:+ · }$status"
+}
+
+action() {
+    has_player || exit 0
+    case "$1" in
+        previous) playerctl -p "$PLAYER" previous ;;
+        next) playerctl -p "$PLAYER" next ;;
+        play-pause) playerctl -p "$PLAYER" play-pause ;;
+        mute)
+            local volume
+            volume=$(playerctl -p "$PLAYER" volume 2>/dev/null || printf '0')
+            if awk -v v="$volume" 'BEGIN { exit !(v > 0) }'; then
+                printf '%s\n' "$volume" > "$STATE_FILE"
+                playerctl -p "$PLAYER" volume 0
+            else
+                volume=$(cat "$STATE_FILE" 2>/dev/null || printf '1')
+                playerctl -p "$PLAYER" volume "$volume"
+                rm -f "$STATE_FILE"
+            fi
+            ;;
+        *) exit 2 ;;
+    esac
+}
+
+case "${1:-}" in
+    render) render "${2:-info}" ;;
+    *) action "${1:-}" ;;
+esac

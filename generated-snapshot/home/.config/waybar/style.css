@@ -1,0 +1,436 @@
+@import "mocha.css";
+@import "taskbar-icons.css";
+
+* {
+    font-family: "Adwaita Sans", "FreeSans", sans-serif;
+    font-size: 13px;
+    transition: background-color .2s ease-out;
+}
+
+window#waybar {
+    background: transparent;
+    color: @text;
+}
+
+.modules-left,
+.modules-center {
+    background: transparent;
+    margin: 4px 5px;
+    padding: 0;
+    border: none;
+}
+
+.modules-center {
+    background: transparent;
+    margin: 0;
+    padding: 0;
+    border: none;
+    box-shadow: none;
+}
+
+.modules-left {
+    background: transparent;
+    border: none;
+    padding: 0;
+}
+.modules-left > widget > box#left {
+    background: alpha(@crust, 0.9);
+    border: 1px solid transparent;
+    border-radius: 14px;
+    padding: 0 4px;
+    margin: 0 10px 0 0;
+}
+.modules-right {
+    background: transparent;
+    margin: 4px 5px;
+    padding: 0;
+    border: none;
+}
+
+#image,
+#custom-launcher,
+#custom-power,
+#workspaces,
+#group-workspaces,
+#group-status,
+#clock,
+#tray,
+#workspaces button,
+#taskbar button,
+#cpu,
+#memory,
+#network {
+    color: @text;
+    padding: 0 6px;
+    border: none;
+    border-radius: 10px;
+}
+
+#custom-launcher,
+#custom-power {
+    background: @surface0;
+    font-weight: bold;
+}
+
+#image {
+    /* LEFT_GROUP_GAP_PX: one knob for Arch→search and search→workspaces. */
+    margin-right: 7px;
+    padding: 3px 5px;
+    background: @surface0;
+    border-radius: 10px;
+}
+
+#image:hover {
+    background: alpha(@surface1, 0.85);
+}
+
+#custom-launcher { color: @lavender; }
+#custom-power { color: @peach; }
+
+#workspaces,
+#group-status,
+#clock,
+#tray {
+    background: @surface0;
+}
+
+#workspaces { padding: 0 3px; }
+#group-workspaces { padding: 0 3px; }
+#group-status { padding: 0 3px; }
+.modules-right > widget > box#network,
+.modules-right > widget > box#volume,
+.modules-right > widget > box#system {
+    background: alpha(@crust, 0.9);
+    border: 1px solid transparent;
+    border-radius: 14px;
+    padding: 0 6px;
+}
+.modules-right > widget > box#network {
+    margin: 0 10px 0 0;
+}
+#group-spotify,
+.modules-left > widget > box#spotify {
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+}
+.modules-right > widget > box#volume {
+    margin: 0 10px 0 0;
+    padding: 0 6px;
+}
+.modules-right > widget > box#system {
+    margin: 0;
+}
+box#system box#status,
+box#system label#clock,
+box#system label#custom-power {
+    background: transparent;
+    border: none;
+}
+#clock { color: @peach; }
+#tray { padding: 0 5px; }
+
+#custom-launcher:hover,
+#custom-power:hover,
+#cpu:hover,
+#memory:hover,
+#network:hover,
+#clock:hover {
+    background: alpha(@surface1, 0.85);
+}
+
+#workspaces button {
+    min-width: 16px;
+    padding: 0 3px;
+    color: @workspace-inactive;
+    background: transparent;
+    box-shadow: none;
+}
+
+#workspaces button.active {
+    background: @surface0;
+    color: @lavender;
+}
+
+#workspaces button.urgent {
+    color: @red;
+}
+
+#workspaces button:hover { background: @surface1; }
+
+#custom-workspace-current,
+#custom-workspace-1, #custom-workspace-2, #custom-workspace-3,
+#custom-workspace-4, #custom-workspace-5 {
+    color: @workspace-inactive;
+    padding: 0 4px;
+    border: none;
+    border-radius: 10px;
+    background: @surface0;
+}
+#custom-workspace-current { color: @lavender; font-weight: bold; }
+#custom-workspace-1.active, #custom-workspace-2.active,
+#custom-workspace-3.active, #custom-workspace-4.active,
+#custom-workspace-5.active {
+    color: @lavender;
+    background: @surface1;
+}
+#custom-workspace-current:hover,
+#custom-workspace-1:hover, #custom-workspace-2:hover,
+#custom-workspace-3:hover, #custom-workspace-4:hover,
+#custom-workspace-5:hover {
+    background: @surface1;
+}
+
+#taskbar button {
+    min-width: 26px;
+    padding: 0 5px;
+    background: transparent;
+    box-shadow: none;
+}
+
+#taskbar button.active { background: @surface0; }
+#taskbar button.minimized { color: @subtext0; }
+#taskbar button.urgent { color: @red; }
+#taskbar button:hover { background: @surface1; }
+
+#custom-win1, #custom-win2, #custom-win3,
+#custom-win4, #custom-win5, #custom-win6 {
+    font-family: "Font Awesome 7 Free Solid", "Font Awesome 7 Brands";
+    font-size: 17px;
+    min-width: 26px;
+    padding: 0 5px;
+    border-radius: 10px;
+    background: transparent;
+}
+#custom-win1.style2, #custom-win2.style2, #custom-win3.style2,
+#custom-win4.style2, #custom-win5.style2, #custom-win6.style2 {
+    font-size: 0;
+    min-width: 26px;
+    min-height: 20px;
+    color: transparent;
+}
+/* The group paints the one continuous capsule; slots only paint icon/hover
+ * contents. This keeps both ends rounded while child modules update. */
+.modules-center > widget > box#wins,
+#wins {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+    min-height: 0;
+    box-shadow: none;
+}
+
+#custom-win1.empty, #custom-win2.empty, #custom-win3.empty,
+#custom-win4.empty, #custom-win5.empty, #custom-win6.empty {
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    background-image: none;
+    box-shadow: none;
+    font-size: 0;
+}
+
+#custom-win1.capsule-slot, #custom-win2.capsule-slot,
+#custom-win3.capsule-slot, #custom-win4.capsule-slot,
+#custom-win5.capsule-slot, #custom-win6.capsule-slot {
+    background-color: alpha(@crust, 0.9);
+    border: none;
+    border-top: 1px solid transparent;
+    border-bottom: 1px solid transparent;
+    border-radius: 0;
+    margin: 4px 0;
+    padding: 0 5px 0 9px;
+    box-shadow: none;
+}
+
+#custom-win1.capsule-first, #custom-win2.capsule-first,
+#custom-win3.capsule-first, #custom-win4.capsule-first,
+#custom-win5.capsule-first, #custom-win6.capsule-first {
+    border-left: 1px solid transparent;
+    border-radius: 14px 0 0 14px;
+    padding-left: 11px;
+    padding-right: 5px;
+}
+
+#custom-win1.capsule-last, #custom-win2.capsule-last,
+#custom-win3.capsule-last, #custom-win4.capsule-last,
+#custom-win5.capsule-last, #custom-win6.capsule-last {
+    border-right: 1px solid transparent;
+    border-radius: 0 14px 14px 0;
+    padding-left: 9px;
+    padding-right: 11px;
+}
+
+#custom-win1.capsule-single, #custom-win2.capsule-single,
+#custom-win3.capsule-single, #custom-win4.capsule-single,
+#custom-win5.capsule-single, #custom-win6.capsule-single {
+    border-left: 1px solid transparent;
+    border-right: 1px solid transparent;
+    border-radius: 14px;
+    padding-left: 11px;
+    padding-right: 11px;
+}
+
+#custom-win1.active, #custom-win2.active, #custom-win3.active,
+#custom-win4.active, #custom-win5.active, #custom-win6.active {
+    color: @lavender;
+    background-image: url("icons/capsule-active.svg");
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 100% 100%;
+}
+#custom-win1.visible, #custom-win2.visible, #custom-win3.visible,
+#custom-win4.visible, #custom-win5.visible, #custom-win6.visible {
+    color: @taskbar-inactive;
+}
+#custom-win1.minimized, #custom-win2.minimized, #custom-win3.minimized,
+#custom-win4.minimized, #custom-win5.minimized, #custom-win6.minimized {
+    color: alpha(@subtext0, 0.48);
+}
+#custom-win1:hover, #custom-win2:hover, #custom-win3:hover,
+#custom-win4:hover, #custom-win5:hover, #custom-win6:hover {
+    background-image: url("icons/capsule-hover.svg");
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 100% 100%;
+}
+
+#tray { padding: 0 5px; }
+/* Shared compact size for the status and volume capsules. */
+#cpu, #memory, #network, #pulseaudio { font-size: 11px; }
+#cpu, #memory, #network { padding: 0 4px; }
+#cpu { color: @green; }
+#memory { color: @mauve; }
+
+#network { color: @blue; }
+#network.disconnected { color: @red; }
+label#network { font-family: "Font Awesome 7 Free Solid"; }
+#pulseaudio { color: @yellow; padding: 0 6px; }
+label#pulseaudio {
+    font-family: "Font Awesome 7 Free Solid";
+    min-width: 50px;
+}
+#custom-spotify-prev,
+#custom-spotify-play,
+#custom-spotify-next,
+#custom-spotify-mute {
+    color: @text;
+    padding: 0 5px;
+    border: none;
+    background: transparent;
+}
+#custom-spotify-play,
+#custom-spotify-mute {
+    font-family: "Font Awesome 7 Free Solid";
+    font-size: 10px;
+}
+#custom-spotify-play { min-width: 12px; }
+#custom-spotify-mute { min-width: 16px; }
+#custom-spotify-info {
+    font-family: "Adwaita Sans", "Noto Sans", sans-serif;
+    font-size: 12.5px;
+    font-weight: bold;
+    color: @green;
+    /* Keep the 21-character resting label close to the original capsule width. */
+    min-width: 140px;
+    padding: 0 5px;
+    border: none;
+    background: transparent;
+}
+
+/* The group box stays transparent and collapses when every child hides.
+ * Each child draws its slice of the capsule; only the outer ends are rounded.
+ */
+#custom-spotify-info,
+#custom-spotify-prev,
+#custom-spotify-play,
+#custom-spotify-next,
+#custom-spotify-mute {
+    background: alpha(@crust, 0.9);
+    border: none;
+    border-top: 1px solid transparent;
+    border-bottom: 1px solid transparent;
+    border-radius: 0;
+}
+#custom-spotify-info:first-child {
+    border-left: 1px solid transparent;
+    border-radius: 14px 0 0 14px;
+    padding-left: 11px;
+}
+#custom-spotify-mute:last-child {
+    border-right: 1px solid transparent;
+    border-radius: 0 14px 14px 0;
+    padding-right: 11px;
+}
+
+#custom-spotify-prev:hover,
+#custom-spotify-play:hover,
+#custom-spotify-next:hover,
+#custom-spotify-mute:hover {
+    background: @surface1;
+    border-radius: 0;
+}
+
+/* The information label is text, not a button: keep GTK hover/active/selection
+ * states visually identical while leaving the adjacent control hovers intact.
+ */
+#custom-spotify-info:hover,
+#custom-spotify-info:active,
+#custom-spotify-info:selected,
+#custom-spotify-info.active {
+    color: @green;
+    background: alpha(@crust, 0.9);
+}
+#custom-spotify-mute:hover {
+    border-radius: 0 14px 14px 0;
+}
+#pulseaudio-slider { min-width: 82px; min-height: 0; margin: 0; padding: 0; }
+#pulseaudio-slider trough {
+    min-height: 4px;
+    margin: 0;
+    padding: 0;
+    border-radius: 5px;
+    background: @surface0;
+}
+#pulseaudio-slider highlight {
+    min-height: 4px;
+    margin: 0;
+    padding: 0;
+    border-radius: 5px;
+    background: @blue;
+}
+#pulseaudio-slider slider {
+    min-width: 8px;
+    min-height: 8px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid @text;
+    border-radius: 50%;
+    background: @blue;
+    box-shadow: none;
+}
+#language { color: @teal; padding: 0 6px; }
+
+box#network #tray { margin-left: 2px; }
+
+#group-workspaces .workspace-drawer-hidden,
+#network .network-drawer-hidden,
+#volume .volume-drawer-hidden {
+    opacity: 0;
+    transition: opacity 180ms ease;
+}
+
+#group-workspaces:hover .workspace-drawer-hidden,
+#network:hover .network-drawer-hidden,
+#volume:hover .volume-drawer-hidden {
+    opacity: 1;
+}

@@ -1,0 +1,1528 @@
+#!/usr/bin/python3
+"""Render and toggle Waybar window buttons using Hyprland's Lua dispatch API."""
+
+import fcntl
+import configparser
+import hashlib
+import importlib.util
+import importlib.machinery
+import json
+import os
+import pathlib
+import re
+import select
+import shlex
+import signal
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import contextmanager
+
+
+HYPRCTL = "/usr/bin/hyprctl"
+SPECIAL_NAME = "special:minimized"
+SLOT_COUNT = 6
+ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]+$")
+
+# Font Awesome 7 glyphs.  The CSS uses "Font Awesome 7 Free Solid" and
+# "Font Awesome 7 Brands", both already installed on this system.
+DEFAULT_ICON = "\uf108"  # desktop
+ICON_RULES = (
+    # Browsers
+    ("firefox", "\uf269"),
+    ("librewolf", "\uf269"),
+    ("waterfox", "\uf269"),
+    ("floorp", "\uf269"),
+    ("zen-browser", "\uf269"),
+    ("chromium", "\uf268"),
+    ("google-chrome", "\uf268"),
+    ("chrome", "\uf268"),
+    ("microsoft-edge", "\uf282"),
+    ("msedge", "\uf282"),
+    ("opera", "\uf26a"),
+    ("brave", "\uf0ac"),
+    ("vivaldi", "\uf0ac"),
+    # Terminals
+    ("footclient", "\uf120"),
+    ("foot", "\uf120"),
+    ("kitty", "\uf120"),
+    ("alacritty", "\uf120"),
+    ("wezterm", "\uf120"),
+    ("gnome-terminal", "\uf120"),
+    ("konsole", "\uf120"),
+    ("xfce4-terminal", "\uf120"),
+    ("lxterminal", "\uf120"),
+    ("xterm", "\uf120"),
+    ("urxvt", "\uf120"),
+    ("termite", "\uf120"),
+    ("tilix", "\uf120"),
+    ("blackbox", "\uf120"),
+    ("nvim", "\uf120"),
+    ("st", "\uf120"),
+    ("vim", "\uf120"),
+    # Editors / IDEs
+    ("android-studio", "\uf121"),
+    ("visualstudio", "\uf121"),
+    ("jetbrains", "\uf121"),
+    ("pycharm", "\uf121"),
+    ("webstorm", "\uf121"),
+    ("datagrip", "\uf121"),
+    ("goland", "\uf121"),
+    ("clion", "\uf121"),
+    ("code", "\uf121"),
+    ("codium", "\uf121"),
+    # File managers
+    ("nautilus", "\uf07b"),
+    ("dolphin", "\uf07b"),
+    ("thunar", "\uf07b"),
+    ("pcmanfm", "\uf07b"),
+    ("nemo", "\uf07b"),
+    ("caja", "\uf07b"),
+    ("ranger", "\uf07b"),
+    ("yazi", "\uf07b"),
+    ("lf", "\uf07b"),
+    # Communication
+    ("discord", "\uf392"),
+    ("telegram", "\uf2c6"),
+    ("whatsapp", "\uf232"),
+    ("slack", "\uf198"),
+    ("thunderbird", "\uf0e0"),
+    ("evolution", "\uf0e0"),
+    ("mail", "\uf0e0"),
+    ("signal", "\uf086"),
+    ("teams", "\uf0c0"),
+    ("skype", "\uf17e"),
+    # Media
+    ("spotify", "\uf1bc"),
+    ("rhythmbox", "\uf001"),
+    ("amberol", "\uf001"),
+    ("music", "\uf001"),
+    ("vlc", "\uf144"),
+    ("celluloid", "\uf144"),
+    ("totem", "\uf144"),
+    ("mpv", "\uf144"),
+    ("obs-studio", "\uf03d"),
+    ("obs", "\uf03d"),
+    ("zoom", "\uf03d"),
+    ("gimp", "\uf03e"),
+    ("krita", "\uf03e"),
+    ("inkscape", "\uf03e"),
+    ("loupe", "\uf03e"),
+    ("gnome.eog", "\uf03e"),
+    ("eog", "\uf03e"),
+    ("image", "\uf03e"),
+    # Development / office / system tools
+    ("steam", "\uf1b6"),
+    ("github", "\uf09b"),
+    ("gitkraken", "\uf09b"),
+    ("docker", "\uf395"),
+    ("python", "\uf3e2"),
+    ("node", "\uf3d3"),
+    ("android", "\uf17b"),
+    ("libreoffice-writer", "\uf1c2"),
+    ("libreoffice-calc", "\uf1c3"),
+    ("libreoffice-impress", "\uf1c4"),
+    ("libreoffice", "\uf15b"),
+    ("file-word", "\uf1c2"),
+    ("file-excel", "\uf1c3"),
+    ("file-powerpoint", "\uf1c4"),
+    ("file-pdf", "\uf1c1"),
+    ("pdf", "\uf1c1"),
+    ("writer", "\uf1c2"),
+    ("calculator", "\uf1ec"),
+    ("kcalc", "\uf1ec"),
+    ("calendar", "\uf133"),
+    ("clock", "\uf017"),
+    ("settings", "\uf013"),
+    ("control-center", "\uf013"),
+    ("systemsettings", "\uf013"),
+    ("network", "\uf6ff"),
+    ("system-monitor", "\uf201"),
+    ("missioncenter", "\uf201"),
+    ("btop", "\uf201"),
+    ("htop", "\uf201"),
+    ("virt-manager", "\uf233"),
+    ("boxes", "\uf233"),
+    ("virtualbox", "\uf233"),
+    ("keepass", "\uf084"),
+    ("bitwarden", "\uf084"),
+    ("book", "\uf02d"),
+    ("newspaper", "\uf1ea"),
+)
+
+
+def icon_for_class(app_class):
+    """Return a Font Awesome glyph for a Hyprland window class."""
+    name = (app_class or "").lower()
+    for key, glyph in ICON_RULES:
+        if name == key:
+            return glyph
+    for key, glyph in ICON_RULES:
+        if len(key) >= 4 and key in name:
+            return glyph
+    return DEFAULT_ICON
+
+
+def style_number():
+    try:
+        with open(os.path.expanduser("~/.config/waybar/taskbar-style.conf"), encoding="utf-8") as f:
+            value = f.read().strip()
+        if value.startswith("STYLE="):
+            value = value.split("=", 1)[1].strip()
+    except OSError:
+        return 1
+    return 2 if value == "2" else 1
+
+
+_APP_MENU = None
+ICON_CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME", pathlib.Path.home() / ".cache")) / "waybar-taskbar-icons"
+CATALOG_FILE = ICON_CACHE / "catalog.json"
+CATALOG_LOCK = ICON_CACHE / "catalog.lock"
+ICON_CSS = pathlib.Path.home() / ".config/waybar/taskbar-icons.css"
+HOVER_PILL = pathlib.Path.home() / ".config/waybar/icons/capsule-hover.svg"
+ACTIVE_PILL = pathlib.Path.home() / ".config/waybar/icons/capsule-active.svg"
+WAYBAR_REFRESH_SIGNAL = 8
+EVENT_DEBOUNCE = 0.025
+SAFETY_REFRESH_INTERVAL = 30.0
+
+
+def app_menu_module():
+    """Reuse the exact desktop and icon-theme rules used by the app launcher."""
+    global _APP_MENU
+    if _APP_MENU is not None:
+        return _APP_MENU
+
+    data_home = pathlib.Path(os.environ.get("XDG_DATA_HOME", pathlib.Path.home() / ".local/share"))
+    data_dirs = [p for p in os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":") if p]
+    for extra in (
+        data_home / "flatpak/exports/share",
+        pathlib.Path("/var/lib/flatpak/exports/share"),
+    ):
+        if str(extra) not in data_dirs:
+            data_dirs.insert(0, str(extra))
+    # Some Flatpak installations expose per-deployment exports rather than the
+    # shared export tree. Add those roots without changing any other process.
+    for export in pathlib.Path("/var/lib/flatpak/app").glob("*/*/*/active/export/share"):
+        if export.is_dir() and str(export) not in data_dirs:
+            data_dirs.insert(0, str(export))
+    os.environ["XDG_DATA_DIRS"] = ":".join(data_dirs)
+
+    path = pathlib.Path.home() / ".local/bin/wofi-apps-menu"
+    loader = importlib.machinery.SourceFileLoader("waybar_app_menu_icons", str(path))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    if spec is None:
+        raise RuntimeError(f"cannot load desktop resolver: {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _APP_MENU = module
+    return module
+
+
+def normalize_app(value):
+    return re.sub(r"[^a-z0-9]+", "", (value or "").casefold())
+
+
+def desktop_metadata(app):
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    parser.optionxform = str
+    try:
+        with pathlib.Path(app["path"]).open(encoding="utf-8", errors="replace") as source:
+            parser.read_file(source)
+        entry = parser["Desktop Entry"]
+    except (OSError, KeyError, configparser.Error):
+        entry = {}
+
+    class_aliases = {app["id"], pathlib.Path(app["id"]).stem, pathlib.Path(app["path"]).stem}
+    title_aliases = {app.get("name", "")}
+    title_tokens = {pathlib.Path(app["id"]).stem}
+    startup = entry.get("StartupWMClass", "") if entry else ""
+    class_aliases.update(value.strip() for value in re.split(r"[,;]", startup) if value.strip())
+    exec_line = entry.get("Exec", "") if entry else ""
+    try:
+        words = shlex.split(exec_line)
+    except ValueError:
+        words = exec_line.split()
+    words = [word for word in words if not word.startswith("%")]
+    if words:
+        executable = pathlib.Path(words[0]).name
+        if executable == "env":
+            words = [word for word in words[1:] if "=" not in word]
+            executable = pathlib.Path(words[0]).name if words else ""
+        if executable:
+            class_aliases.add(executable)
+            title_tokens.add(executable)
+    if app.get("icon"):
+        title_tokens.add(pathlib.Path(app["icon"]).stem)
+    return {
+        "id": app["id"],
+        "name": app.get("name", ""),
+        "icon_name": app.get("icon", ""),
+        "categories": app.get("categories", ""),
+        "class_aliases": sorted({normalize_app(x) for x in class_aliases if normalize_app(x)}),
+        "title_aliases": sorted({normalize_app(x) for x in title_aliases if normalize_app(x)}),
+        "title_tokens": sorted({normalize_app(x) for x in title_tokens if normalize_app(x)}),
+    }
+
+
+def icon_source(icon_name, icon_index):
+    if not icon_name:
+        return None
+    raw = pathlib.Path(icon_name).expanduser()
+    if raw.is_file():
+        return str(raw.resolve())
+    stem = raw.stem if raw.suffix.lower() in {".png", ".svg", ".xpm", ".webp"} else icon_name
+    choices = icon_index.get(stem.casefold(), [])
+    if choices:
+        return str(min(choices, key=lambda item: item[0])[1].resolve())
+    return None
+
+
+def generic_source(icon_index):
+    for name in ("application-x-executable", "application-default-icon", "applications-system"):
+        choices = icon_index.get(name.casefold(), [])
+        if choices:
+            return str(min(choices, key=lambda item: item[0])[1].resolve())
+    # Keep the fallback non-empty even on minimal custom icon themes.
+    source = ICON_CACHE / "generic-application.svg"
+    source.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not source.exists():
+        source.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">'
+            '<rect x="3" y="4" width="26" height="19" rx="3" fill="#9aadc1"/>'
+            '<rect x="6" y="7" width="20" height="13" rx="1" fill="#252832"/>'
+            '<path d="M12 27h8m-4-4v4" stroke="#9aadc1" stroke-width="2" stroke-linecap="round"/>'
+            '</svg>\n', encoding="utf-8")
+    return str(source)
+
+
+def cached_icon(source):
+    source_path = pathlib.Path(source).resolve()
+    stat = source_path.stat()
+    signature = f"{source_path}:{stat.st_mtime_ns}:{stat.st_size}"
+    token = hashlib.sha1(signature.encode()).hexdigest()[:12]
+    destination = ICON_CACHE / f"{token}.png"
+    ICON_CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not destination.exists():
+        temporary = destination.with_suffix(".tmp.png")
+        suffix = source_path.suffix.casefold()
+        try:
+            if suffix == ".svg":
+                subprocess.run(["/usr/bin/rsvg-convert", "-w", "32", "-h", "32", "-o", str(temporary), str(source_path)], check=True, capture_output=True)
+            elif suffix == ".png":
+                shutil.copyfile(source_path, temporary)
+            else:
+                subprocess.run([
+                    "/usr/bin/ffmpeg", "-loglevel", "error", "-y", "-i", str(source_path),
+                    "-vf", "scale=32:32:force_original_aspect_ratio=decrease,pad=32:32:(ow-iw)/2:(oh-ih)/2:color=0x00000000",
+                    "-frames:v", "1", str(temporary),
+                ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            os.replace(temporary, destination)
+        finally:
+            if temporary.exists():
+                temporary.unlink()
+    return token, str(destination)
+
+
+def catalog_signature(menu, previous):
+    stamps = []
+
+    def add(path):
+        try:
+            stat = pathlib.Path(path).stat()
+            stamps.append((str(path), stat.st_mtime_ns, stat.st_size))
+        except OSError:
+            stamps.append((str(path), 0, 0))
+
+    for root in menu.desktop_dirs():
+        if not root.is_dir():
+            continue
+        add(root)
+        for directory, subdirs, files in os.walk(root):
+            subdirs.sort()
+            for filename in files:
+                if filename.endswith(".desktop"):
+                    add(pathlib.Path(directory) / filename)
+
+    data_home = pathlib.Path(os.environ.get("XDG_DATA_HOME", pathlib.Path.home() / ".local/share"))
+    for root in (data_home / "pixmaps", data_home / "flatpak/exports/share/pixmaps",
+                 pathlib.Path("/usr/local/share/pixmaps"), pathlib.Path("/usr/share/pixmaps"),
+                 pathlib.Path("/var/lib/flatpak/exports/share/pixmaps")):
+        if root.is_dir():
+            add(root)
+            for path in root.iterdir():
+                if path.is_file() and path.suffix.lower() in {".png", ".svg", ".xpm", ".webp"}:
+                    add(path)
+
+    themes = menu.icon_theme_chain(menu.active_icon_theme())
+    for root in menu.icon_data_roots():
+        for theme in themes:
+            theme_root = root / theme
+            if not theme_root.is_dir():
+                continue
+            for directory, subdirs, files in os.walk(theme_root):
+                subdirs[:] = [name for name in subdirs if name not in {"cursors", "scalable-mimetypes"}]
+                add(directory)
+                if "index.theme" in files:
+                    add(pathlib.Path(directory) / "index.theme")
+
+    for record in previous.get("apps", []):
+        add(record.get("source", ""))
+    add(previous.get("generic", {}).get("source", ""))
+    payload = json.dumps([menu.active_icon_theme(), stamps], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def build_icon_catalog(menu):
+    apps = menu.get_apps()
+    icons = menu.icon_index()
+    data_home = pathlib.Path(os.environ.get("XDG_DATA_HOME", pathlib.Path.home() / ".local/share"))
+    pixmap_roots = [
+        data_home / "pixmaps",
+        data_home / "flatpak/exports/share/pixmaps",
+        pathlib.Path("/usr/local/share/pixmaps"),
+        pathlib.Path("/usr/share/pixmaps"),
+        pathlib.Path("/var/lib/flatpak/exports/share/pixmaps"),
+    ]
+    for root in pixmap_roots:
+        if not root.is_dir():
+            continue
+        for path in root.iterdir():
+            if path.is_file() and path.suffix.lower() in {".png", ".svg", ".xpm", ".webp"}:
+                rank = (1, 99, 5, 32, 0, len(str(path)))
+                icons.setdefault(path.stem.casefold(), []).append((rank, path))
+    fallback_source = generic_source(icons)
+    try:
+        generic_token, generic_png = cached_icon(fallback_source)
+    except (OSError, subprocess.SubprocessError):
+        # The synthetic fallback is SVG and rsvg-convert is an explicit runtime
+        # dependency on this machine; surface a clear error if even it fails.
+        raise RuntimeError(f"cannot render generic fallback icon: {fallback_source}")
+
+    records = []
+    for app in apps:
+        meta = desktop_metadata(app)
+        source = icon_source(meta["icon_name"], icons)
+        reason = ""
+        if not meta["icon_name"]:
+            reason = "el .desktop no declara Icon="
+        elif not source:
+            reason = f"Icon={meta['icon_name']} no se encontró en el tema, pixmaps ni como ruta absoluta"
+        generic = source is None
+        if generic:
+            source = fallback_source
+        try:
+            token, png_path = cached_icon(source)
+        except (OSError, subprocess.SubprocessError) as error:
+            source = fallback_source
+            token, png_path = generic_token, generic_png
+            generic = True
+            reason = f"no se pudo convertir el icono: {error}"
+        if source == fallback_source:
+            generic = True
+            if not reason:
+                reason = "Icon= resuelve al icono genérico del tema"
+        records.append({
+            **meta,
+            "source": source,
+            "png": png_path,
+            "token": token,
+            "generic": generic,
+            "reason": reason,
+        })
+
+    unique_assets = {generic_token: generic_png}
+    for record in records:
+        unique_assets[record["token"]] = record["png"]
+    return {
+        "apps": records,
+        "generic": {"source": fallback_source, "png": generic_png, "token": generic_token},
+        "assets": unique_assets,
+    }
+
+
+def icon_css(catalog):
+    lines = []
+    hover_pill = HOVER_PILL.as_uri().replace("'", "%27")
+    active_pill = ACTIVE_PILL.as_uri().replace("'", "%27")
+    for token, filename in sorted(catalog.get("assets", {}).items()):
+        uri = pathlib.Path(filename).as_uri().replace("'", "%27")
+        selectors = ", ".join(
+            f"#custom-win{slot}.style2.taskbar-icon-{token}"
+            for slot in range(1, SLOT_COUNT + 1)
+        )
+        minimized = ", ".join(
+            f"#custom-win{slot}.style2.minimized.taskbar-icon-{token}"
+            for slot in range(1, SLOT_COUNT + 1)
+        )
+        active = ", ".join(
+            f"#custom-win{slot}.style2.active.taskbar-icon-{token}"
+            for slot in range(1, SLOT_COUNT + 1)
+        )
+        hover = ", ".join(
+            f"#custom-win{slot}.style2.taskbar-icon-{token}:hover"
+            for slot in range(1, SLOT_COUNT + 1)
+        )
+        minimized_hover = ", ".join(
+            f"#custom-win{slot}.style2.minimized.taskbar-icon-{token}:hover"
+            for slot in range(1, SLOT_COUNT + 1)
+        )
+        faded = pathlib.Path(filename).with_name(pathlib.Path(filename).stem + "-min.png")
+        if not faded.exists():
+            temporary = faded.with_name("." + faded.name + ".tmp.png")
+            try:
+                subprocess.run([
+                    "/usr/bin/ffmpeg", "-loglevel", "error", "-y", "-i", filename,
+                    "-vf", "colorchannelmixer=aa=0.48", "-frames:v", "1", str(temporary),
+                ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                os.replace(temporary, faded)
+            finally:
+                if temporary.exists():
+                    temporary.unlink()
+        faded_uri = faded.as_uri().replace("'", "%27")
+        lines.append(
+            f"{selectors} {{ background-image: url(\"{uri}\"); "
+            "background-repeat: no-repeat; background-position: center; "
+            "background-size: 20px 20px; }"
+        )
+        lines.append(
+            f"{minimized} {{ background-image: url(\"{faded_uri}\"); "
+            "background-repeat: no-repeat; background-position: center; "
+            "background-size: 20px 20px; }"
+        )
+        lines.append(
+            f"{active} {{ background-image: url(\"{uri}\"), url(\"{active_pill}\"); "
+            "background-repeat: no-repeat, no-repeat; "
+            "background-position: center, center; "
+            "background-size: 20px 20px, 100% 100%; }"
+        )
+        lines.append(
+            f"{hover} {{ background-image: url(\"{uri}\"), url(\"{hover_pill}\"); "
+            "background-repeat: no-repeat, no-repeat; "
+            "background-position: center, center; "
+            "background-size: 20px 20px, 100% 100%; }"
+        )
+        lines.append(
+            f"{minimized_hover} {{ background-image: url(\"{faded_uri}\"), url(\"{hover_pill}\"); "
+            "background-repeat: no-repeat, no-repeat; "
+            "background-position: center, center; "
+            "background-size: 20px 20px, 100% 100%; }"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def atomic_write(path, content):
+    path = pathlib.Path(path)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def ensure_icon_catalog(force_check=False):
+    ICON_CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    menu = app_menu_module()
+    with open(CATALOG_LOCK, "a+", encoding="utf-8") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            try:
+                previous = json.loads(CATALOG_FILE.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                previous = {}
+            now = time.time()
+            if previous.get("catalog") and not force_check and now - previous.get("checked_at", 0) < 3:
+                catalog = previous["catalog"]
+                css = icon_css(catalog)
+                old_css = ICON_CSS.read_text(encoding="utf-8") if ICON_CSS.exists() else None
+                if css != old_css:
+                    atomic_write(ICON_CSS, css)
+                    return catalog, True
+                return catalog, False
+
+            signature = catalog_signature(menu, previous.get("catalog", {}))
+            stale = signature != previous.get("signature")
+            catalog = build_icon_catalog(menu) if stale else previous["catalog"]
+            css = icon_css(catalog)
+            old_css = ICON_CSS.read_text(encoding="utf-8") if ICON_CSS.exists() else None
+            css_changed = css != old_css
+            if css_changed:
+                atomic_write(ICON_CSS, css)
+            if stale or not previous.get("catalog"):
+                previous = {"signature": signature, "catalog": catalog}
+            previous["checked_at"] = now
+            atomic_write(CATALOG_FILE, json.dumps(previous, ensure_ascii=False, separators=(",", ":")) + "\n")
+            return catalog, css_changed
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def resolve_window_icon(client, catalog):
+    class_values = [client.get(key, "") for key in ("app_id", "class", "initialClass")]
+    class_keys = [(normalize_app(value), key) for value, key in zip(class_values, ("app_id", "class", "initialClass")) if normalize_app(value)]
+    title = normalize_app(client.get("title", ""))
+    terminal_class = any(value in {"foot", "footclient", "kitty", "alacritty", "wezterm", "konsole", "gnometerminal", "xterm", "tilix"} for value, _ in class_keys)
+    best = None
+    best_score = -1
+    for app in catalog.get("apps", []):
+        aliases = set(app.get("class_aliases", []))
+        names = set(app.get("title_aliases", []))
+        title_tokens = set(app.get("title_tokens", []))
+        score = -1
+        for value, field in class_keys:
+            if value in aliases:
+                score = max(score, 130 if field == "app_id" else 120 if field == "initialClass" else 110)
+            elif len(value) >= 5 and any(value in alias or alias in value for alias in aliases):
+                score = max(score, 65)
+        if title:
+            if title in names:
+                score = max(score, 145)
+            if title in title_tokens:
+                score = max(score, 160 if terminal_class else 115)
+            elif len(title) >= 5 and any(name in title or title in name for name in names if len(name) >= 5):
+                score = max(score, 70)
+        if score > best_score:
+            best = app
+            best_score = score
+    if best is not None and best_score >= 65:
+        return best
+    return {
+        "token": catalog["generic"]["token"],
+        "png": catalog["generic"]["png"],
+        "generic": True,
+        "name": "Aplicación",
+        "reason": "no hay coincidencia de clase/app_id/título con un .desktop",
+    }
+
+
+def hypr_json(*args):
+    result = subprocess.run(
+        [HYPRCTL, *args, "-j"], check=True, capture_output=True, text=True
+    )
+    return json.loads(result.stdout)
+
+
+def pause_window_mode_memory():
+    runtime = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    os.makedirs(runtime, mode=0o700, exist_ok=True)
+    marker = os.path.join(runtime, "window-mode-memory.pause")
+    fd, temp_path = tempfile.mkstemp(prefix=".window-mode-memory.pause-", dir=runtime)
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as temp_file:
+            temp_file.write(f"{time.time() + 2.0:.6f}\n")
+            temp_file.flush()
+            os.fsync(temp_file.fileno())
+        os.chmod(temp_path, 0o600)
+        os.replace(temp_path, marker)
+    finally:
+        if os.path.exists(temp_path):
+            os.unlink(temp_path)
+
+
+def dispatch(lua):
+    result = subprocess.run(
+        [HYPRCTL, "dispatch", lua], check=True, capture_output=True, text=True
+    )
+    if result.stdout.strip() != "ok":
+        raise RuntimeError(result.stdout.strip() or result.stderr.strip())
+
+
+def lua_string(value):
+    return json.dumps(value)
+
+
+def window_selector(address):
+    return lua_string(f"address:{address}")
+
+
+def move_window(address, workspace):
+    workspace_arg = lua_string(workspace) if isinstance(workspace, str) else str(int(workspace))
+    dispatch(
+        "hl.dsp.window.move({"
+        f"workspace={workspace_arg}, follow=false, "
+        f"window={window_selector(address)}"
+        "})"
+    )
+
+
+def focus_window(address):
+    dispatch(f"hl.dsp.focus({{window={window_selector(address)}}})")
+
+
+def focus_after_minimize(address, monitor_id):
+    """Keep a moved-to-special window from remaining Hyprland's active client."""
+    active_workspace = hypr_json("activeworkspace")
+    clients = hypr_json("clients")
+    candidates = [
+        client for client in clients
+        if client.get("address") != address
+        and client.get("mapped")
+        and client.get("visible")
+        and client.get("monitor") == monitor_id
+        and (client.get("workspace") or {}).get("id") == active_workspace.get("id")
+        and (client.get("workspace") or {}).get("name") != SPECIAL_NAME
+    ]
+    if candidates:
+        # Focus the most recently focused eligible client without changing the
+        # current workspace or the window's saved restore state.
+        target = min(candidates, key=lambda client: client.get("focusHistoryID", 10**9))
+        focus_window(target["address"])
+
+
+def set_floating(address, floating):
+    clients = hypr_json("clients")
+    client = next((item for item in clients if item.get("address") == address), None)
+    if client is None or bool(client.get("floating")) == bool(floating):
+        return
+    action = "toggle"
+    dispatch(
+        "hl.dsp.window.float({"
+        f"action={lua_string(action)}, window={window_selector(address)}"
+        "})"
+    )
+
+
+def cursor_position():
+    position = hypr_json("cursorpos")
+    return int(position["x"]), int(position["y"])
+
+
+def move_cursor(x, y):
+    dispatch(f"hl.dsp.cursor.move({{x={int(x)}, y={int(y)}}})")
+
+
+def state_paths():
+    root = os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state"))
+    directory = os.path.join(root, "waybar-window-toggle")
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    return os.path.join(directory, "minimized.json"), os.path.join(directory, "lock")
+
+
+def instance_signature():
+    return os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "").strip()
+
+
+def runtime_base_dirs():
+    roots = [os.environ.get("XDG_RUNTIME_DIR"), f"/run/user/{os.getuid()}", "/tmp"]
+    result = []
+    for root in roots:
+        if root:
+            path = os.path.join(root, "waybar-window-toggle")
+            if path not in result:
+                result.append(path)
+    return result
+
+
+def runtime_paths(signature=None):
+    signature = signature if signature is not None else instance_signature()
+    if not signature:
+        raise RuntimeError("HYPRLAND_INSTANCE_SIGNATURE is unset")
+    safe_signature = re.sub(r"[^A-Za-z0-9_-]", "_", signature)
+    base = runtime_base_dirs()[0]
+    instances = os.path.join(base, "instances")
+    directory = os.path.join(instances, safe_signature)
+    os.makedirs(instances, mode=0o700, exist_ok=True)
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    return {
+        "base": base,
+        "instances": instances,
+        "signature": signature,
+        "directory": directory,
+        "slots": os.path.join(directory, "slots.jsonl"),
+        "daemon_pid": os.path.join(directory, "daemon.pid"),
+        "daemon_lock": os.path.join(directory, "daemon.lock"),
+        "daemon_log": os.path.join(directory, "daemon.log"),
+    }
+
+
+@contextmanager
+def locked_state(clients):
+    state_path, lock_path = state_paths()
+    with open(lock_path, "a+", encoding="utf-8") as lock_file:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            try:
+                with open(state_path, encoding="utf-8") as state_file:
+                    state = json.load(state_file)
+            except (OSError, json.JSONDecodeError):
+                state = {"version": 1, "minimized": {}}
+            if not isinstance(state, dict) or not isinstance(state.get("minimized"), dict):
+                state = {"version": 1, "minimized": {}}
+
+            live = {client.get("address") for client in clients}
+            previous = state["minimized"]
+            cleaned = {address: record for address, record in previous.items() if address in live}
+            changed = cleaned != previous
+            state["minimized"] = cleaned
+            yield state, state_path, changed
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
+def save_state(state, state_path):
+    directory = os.path.dirname(state_path)
+    fd, temp_path = tempfile.mkstemp(prefix=".minimized-", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as temp_file:
+            json.dump(state, temp_file, ensure_ascii=False, sort_keys=True)
+            temp_file.write("\n")
+            temp_file.flush()
+            os.fsync(temp_file.fileno())
+        os.chmod(temp_path, 0o600)
+        os.replace(temp_path, state_path)
+    finally:
+        if os.path.exists(temp_path):
+            os.unlink(temp_path)
+
+
+def ordered_visible(clients, state, active_workspace):
+    active_id = active_workspace.get("id")
+    minimized = state["minimized"]
+    visible = []
+    for client in clients:
+        if not client.get("mapped") or not ADDRESS_RE.fullmatch(client.get("address", "")):
+            continue
+        workspace = client.get("workspace") or {}
+        address = client["address"]
+        record = minimized.get(address)
+        if workspace.get("name") == SPECIAL_NAME:
+            if record and record.get("workspace_id") == active_id:
+                visible.append(client)
+        elif workspace.get("id") == active_id:
+            visible.append(client)
+    return sorted(visible, key=lambda client: int(client["address"], 16))
+
+
+def build_snapshot():
+    """Build the complete six-slot state from one Hyprland observation."""
+    clients = hypr_json("clients")
+    active_workspace = hypr_json("activeworkspace")
+    active_address = (hypr_json("activewindow") or {}).get("address")
+    style = style_number()
+    catalog = None
+    if style == 2:
+        try:
+            catalog, _css_changed = ensure_icon_catalog()
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError,
+                json.JSONDecodeError, RuntimeError):
+            catalog = None
+
+    with locked_state(clients) as (state, state_path, changed):
+        visible = ordered_visible(clients, state, active_workspace)
+        if changed:
+            save_state(state, state_path)
+        displayed_count = min(len(visible), SLOT_COUNT)
+        slots = []
+        for index in range(1, SLOT_COUNT + 1):
+            if index > displayed_count:
+                slots.append({"text": "", "tooltip": "", "class": ["empty"]})
+                continue
+
+            client = visible[index - 1]
+            address = client["address"]
+            workspace = client.get("workspace") or {}
+            minimized = workspace.get("name") == SPECIAL_NAME and address in state["minimized"]
+            app_class = client.get("class") or client.get("initialClass") or "app"
+            active = active_address == address
+            classes = ["minimized"] if minimized else (["active"] if active else ["visible"])
+            classes.append("capsule-slot")
+            if index == 1:
+                classes.append("capsule-first")
+            if index == displayed_count:
+                classes.append("capsule-last")
+            if displayed_count == 1:
+                classes.append("capsule-single")
+            if style == 2:
+                if catalog is not None:
+                    app_icon = resolve_window_icon(client, catalog)
+                    classes.extend(("style2", "taskbar-icon-" + app_icon["token"]))
+                else:
+                    classes.extend(("style2", "taskbar-icon-generic"))
+
+            title = " ".join((client.get("title") or app_class).split())
+            app_name = app_class.rsplit(".", 1)[-1]
+            name_line = title if title.lower() == app_name.lower() else f"{app_name} · {title}"
+            state_text = (
+                "minimizada · clic para restaurar" if minimized
+                else "abierta · clic para minimizar"
+            )
+            slots.append({
+                # Keep a non-whitespace label so Waybar's hide-empty-text does
+                # not remove the widget (CSS background images need allocation).
+                "text": icon_for_class(app_class),
+                "tooltip": f"{name_line}\n{state_text}",
+                "class": classes,
+            })
+
+    return {
+        "version": 1,
+        "style": style,
+        "visible": displayed_count,
+        "slots": slots,
+    }
+
+
+def store_snapshot(snapshot=None):
+    snapshot = snapshot if snapshot is not None else build_snapshot()
+    payload = "".join(
+        json.dumps(slot, ensure_ascii=False, separators=(",", ":")) + "\n"
+        for slot in snapshot["slots"]
+    )
+    atomic_write(runtime_paths()["slots"], payload)
+    return snapshot, payload
+
+
+def refresh_waybar():
+    """Ask every taskbar slot to reread the snapshot in the same signal pass."""
+    try:
+        subprocess.run(
+            ["/usr/bin/pkill", f"-RTMIN+{WAYBAR_REFRESH_SIGNAL}", "-x", "waybar"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except OSError:
+        pass
+
+
+def sync_slots(notify=True):
+    snapshot, payload = store_snapshot()
+    if notify:
+        refresh_waybar()
+    return snapshot, payload
+
+
+def render(index):
+    snapshot, _payload = store_snapshot()
+    slot = snapshot["slots"][index - 1] if 1 <= index <= SLOT_COUNT else {
+        "text": "", "tooltip": "", "class": ["empty"]
+    }
+    print(json.dumps(slot, ensure_ascii=False))
+
+
+EVENT_PREFIXES = (
+    "openwindow", "closewindow", "activewindow", "movewindow",
+    "workspace", "focusedmon", "createworkspace", "destroyworkspace",
+    "moveworkspace", "renameworkspace", "activespecial",
+    "changefloatingmode", "fullscreen", "minimize", "pin", "unpin",
+    "windowtitle", "urgent", "monitoradded", "monitorremoved",
+)
+
+
+def hypr_socket2_path(signature=None):
+    """Return only the event socket belonging to this exact Hyprland instance."""
+    signature = signature if signature is not None else instance_signature()
+    if not signature:
+        return None
+    roots = [os.environ.get("XDG_RUNTIME_DIR"), f"/run/user/{os.getuid()}", "/tmp"]
+    for root in dict.fromkeys(root for root in roots if root):
+        candidate = os.path.join(root, "hypr", signature, ".socket2.sock")
+        if os.path.exists(candidate):
+            return candidate
+    return None
+
+
+def socket_is_live(signature):
+    path = hypr_socket2_path(signature)
+    if not path:
+        return False
+    probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    probe.settimeout(0.15)
+    try:
+        probe.connect(path)
+        return True
+    except OSError:
+        return False
+    finally:
+        probe.close()
+
+
+def read_pid_record(path):
+    try:
+        raw = pathlib.Path(path).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    try:
+        value = json.loads(raw)
+        if isinstance(value, dict) and isinstance(value.get("pid"), int):
+            return value
+    except json.JSONDecodeError:
+        pass
+    try:
+        return {"pid": int(raw), "signature": None}
+    except ValueError:
+        return None
+
+
+def owned_daemon_signature(pid):
+    """Return the signature only if PID is this exact listener executable."""
+    proc = pathlib.Path(f"/proc/{pid}")
+    try:
+        argv = [part.decode(errors="replace") for part in (proc / "cmdline").read_bytes().split(b"\0") if part]
+        if len(argv) < 3 or os.path.realpath(argv[1]) != os.path.realpath(__file__) or argv[2] != "daemon":
+            return None
+        pairs = [part for part in (proc / "environ").read_bytes().split(b"\0") if b"=" in part]
+        env = dict(part.split(b"=", 1) for part in pairs)
+        return env.get(b"HYPRLAND_INSTANCE_SIGNATURE", b"").decode(errors="replace") or None
+    except (OSError, ProcessLookupError):
+        return None
+
+
+def stop_owned_daemon(pid):
+    if not owned_daemon_signature(pid):
+        return False
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return True
+    deadline = time.monotonic() + 1.0
+    while time.monotonic() < deadline:
+        if not pathlib.Path(f"/proc/{pid}").exists():
+            return True
+        time.sleep(0.05)
+    if owned_daemon_signature(pid):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    return not pathlib.Path(f"/proc/{pid}").exists()
+
+
+def lock_is_free(lock_path):
+    try:
+        lock_file = open(lock_path, "a+", encoding="utf-8")
+    except OSError:
+        return False
+    try:
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        return True
+    finally:
+        lock_file.close()
+
+
+def remove_stale_directory(directory):
+    """Remove only known runtime artifacts after their flock is unheld."""
+    lock_path = os.path.join(directory, "daemon.lock")
+    if os.path.exists(lock_path) and not lock_is_free(lock_path):
+        return False
+    try:
+        for name in ("daemon.pid", "daemon.log", "slots.jsonl"):
+            try:
+                os.unlink(os.path.join(directory, name))
+            except FileNotFoundError:
+                pass
+        try:
+            os.unlink(lock_path)
+        except FileNotFoundError:
+            pass
+        os.rmdir(directory)
+        return True
+    except OSError:
+        return False
+
+
+def cleanup_stale_daemons(current_signature, current_paths):
+    """Retire dead-instance listeners and legacy global runtime files."""
+    legacy_pids = {}
+    for base in runtime_base_dirs():
+        record = read_pid_record(os.path.join(base, "daemon.pid"))
+        if record:
+            legacy_pids[record["pid"]] = base
+
+    current_record = read_pid_record(current_paths["daemon_pid"])
+    current_pid = current_record.get("pid") if current_record else None
+    current_lock_busy = not lock_is_free(current_paths["daemon_lock"])
+    legacy_lock_busy = any(
+        os.path.exists(os.path.join(base, "daemon.lock"))
+        and not lock_is_free(os.path.join(base, "daemon.lock"))
+        for base in runtime_base_dirs()
+    )
+    proc_root = pathlib.Path("/proc")
+    for entry in proc_root.iterdir():
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        signature = owned_daemon_signature(pid)
+        if signature is None:
+            continue
+        legacy_global = legacy_lock_busy and (pid != current_pid or not current_lock_busy)
+        stale_instance = signature != current_signature and not socket_is_live(signature)
+        if legacy_global or stale_instance:
+            stop_owned_daemon(pid)
+
+    for base in runtime_base_dirs():
+        instances = pathlib.Path(base) / "instances"
+        if instances.is_dir():
+            for directory in instances.iterdir():
+                if not directory.is_dir() or directory.name == os.path.basename(current_paths["directory"]):
+                    continue
+                record = read_pid_record(directory / "daemon.pid")
+                if record:
+                    pid = record["pid"]
+                    signature = owned_daemon_signature(pid)
+                    if signature and (signature != record.get("signature") or not socket_is_live(signature)):
+                        stop_owned_daemon(pid)
+                remove_stale_directory(str(directory))
+
+        legacy_pid = os.path.join(base, "daemon.pid")
+        record = read_pid_record(legacy_pid)
+        if record:
+            pid = record["pid"]
+            signature = owned_daemon_signature(pid)
+            if signature is None or not pathlib.Path(f"/proc/{pid}").exists():
+                try:
+                    os.unlink(legacy_pid)
+                except OSError:
+                    pass
+        if lock_is_free(os.path.join(base, "daemon.lock")):
+            for name in ("daemon.pid", "daemon.log", "slots.jsonl", "daemon.lock"):
+                try:
+                    os.unlink(os.path.join(base, name))
+                except OSError:
+                    pass
+
+
+def daemon_start():
+    """Start or reuse exactly one listener for the current Hyprland instance."""
+    signature = instance_signature()
+    if not signature:
+        return
+    paths = runtime_paths(signature)
+    cleanup_stale_daemons(signature, paths)
+    socket_path = hypr_socket2_path(signature)
+    if not socket_path:
+        return
+
+    for entry in pathlib.Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        if owned_daemon_signature(pid) == signature:
+            record = read_pid_record(paths["daemon_pid"])
+            if record is None or record.get("pid") != pid:
+                atomic_write(paths["daemon_pid"], json.dumps({"pid": pid, "signature": signature}) + "\n")
+            return
+
+    record = read_pid_record(paths["daemon_pid"])
+    if record:
+        stop_owned_daemon(record["pid"])
+        try:
+            os.unlink(paths["daemon_pid"])
+        except OSError:
+            pass
+
+    log_file = open(paths["daemon_log"], "ab")
+    try:
+        subprocess.Popen(
+            [sys.executable, os.path.abspath(__file__), "daemon"],
+            stdin=subprocess.DEVNULL,
+            stdout=log_file,
+            stderr=log_file,
+            start_new_session=True,
+            close_fds=True,
+            env=os.environ.copy(),
+        )
+    finally:
+        log_file.close()
+
+
+def daemon():
+    signature = instance_signature()
+    if not signature:
+        return
+    paths = runtime_paths(signature)
+    lock_file = open(paths["daemon_lock"], "a+", encoding="utf-8")
+    try:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock_file.close()
+        return
+
+    pid_record = {"pid": os.getpid(), "signature": signature, "started": int(time.time())}
+    atomic_write(paths["daemon_pid"], json.dumps(pid_record) + "\n")
+    socket_path = hypr_socket2_path(signature)
+    sock = None
+    buffer = b""
+    last_payload = None
+    dirty = False
+    last_event = 0.0
+    next_fallback = time.monotonic() + SAFETY_REFRESH_INTERVAL
+
+    def rebuild():
+        nonlocal last_payload
+        try:
+            _snapshot, payload = store_snapshot()
+        except (OSError, ValueError, KeyError, subprocess.CalledProcessError,
+                json.JSONDecodeError, RuntimeError) as error:
+            print(f"daemon snapshot error: {error}", file=sys.stderr, flush=True)
+            return
+        if payload != last_payload:
+            refresh_waybar()
+            last_payload = payload
+
+    try:
+        try:
+            existing = pathlib.Path(paths["slots"]).read_text(encoding="utf-8")
+            if len(existing.splitlines()) == SLOT_COUNT:
+                last_payload = existing
+            else:
+                _snapshot, last_payload = store_snapshot()
+        except OSError:
+            _snapshot, last_payload = store_snapshot()
+
+        if not socket_path:
+            return
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            if not os.path.exists(socket_path):
+                return
+            try:
+                sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                sock.connect(socket_path)
+                sock.setblocking(False)
+                break
+            except OSError:
+                if sock is not None:
+                    sock.close()
+                sock = None
+                time.sleep(0.1)
+        if sock is None:
+            return
+
+        def hide_visible_minimized_special(event_payload, event_received_ns):
+            """Hide only a still-visible minimized special workspace."""
+            workspace_name, separator, monitor_name = event_payload.partition(",")
+            if not separator or workspace_name != SPECIAL_NAME:
+                return
+
+            try:
+                monitors = hypr_json("monitors")
+            except (OSError, ValueError, KeyError, subprocess.CalledProcessError,
+                    json.JSONDecodeError) as error:
+                print(f"autohide monitor query failed: {error}", file=sys.stderr, flush=True)
+                return
+
+            visible = any(
+                monitor.get("name") == monitor_name
+                and (monitor.get("specialWorkspace") or {}).get("name") == SPECIAL_NAME
+                for monitor in monitors
+            )
+            if not visible:
+                return
+
+            dispatch_started_ns = time.monotonic_ns()
+            try:
+                result = subprocess.run(
+                    [HYPRCTL, "dispatch", 'hl.dsp.workspace.toggle_special("minimized")'],
+                    check=True, capture_output=True, text=True, timeout=1.0,
+                )
+                dispatch_ms = (time.monotonic_ns() - dispatch_started_ns) / 1_000_000
+                event_to_ack_ms = (time.time_ns() - event_received_ns) / 1_000_000
+                print(
+                    f"autohide activespecial {workspace_name},{monitor_name}: "
+                    f"dispatcher={result.stdout.strip()} dispatch_ms={dispatch_ms:.3f} "
+                    f"event_to_ack_ms={event_to_ack_ms:.3f}",
+                    file=sys.stderr, flush=True,
+                )
+            except (OSError, subprocess.SubprocessError) as error:
+                print(f"autohide dispatch failed: {error}", file=sys.stderr, flush=True)
+
+        def stop_on_term(_signum, _frame):
+            raise SystemExit(0)
+
+        signal.signal(signal.SIGTERM, stop_on_term)
+        while os.path.exists(socket_path):
+            now = time.monotonic()
+            timeout = 0.5
+            if dirty:
+                remaining = EVENT_DEBOUNCE - (now - last_event)
+                if remaining <= 0:
+                    rebuild()
+                    dirty = False
+                    next_fallback = time.monotonic() + SAFETY_REFRESH_INTERVAL
+                    timeout = 0
+                else:
+                    timeout = min(timeout, remaining)
+            try:
+                readable, _, _ = select.select([sock], [], [], timeout)
+            except (OSError, ValueError):
+                break
+            if readable:
+                try:
+                    data = sock.recv(65536)
+                except (BlockingIOError, OSError):
+                    data = b""
+                if not data:
+                    break
+                buffer += data
+                while b"\n" in buffer:
+                    line, buffer = buffer.split(b"\n", 1)
+                    raw_event = line.decode("utf-8", "replace")
+                    event_received_ns = time.time_ns()
+                    event, separator, payload = raw_event.partition(">>")
+                    if event == "activespecial" and separator:
+                        hide_visible_minimized_special(payload, event_received_ns)
+                    if event.startswith(EVENT_PREFIXES):
+                        dirty = True
+                        last_event = time.monotonic()
+            now = time.monotonic()
+            if dirty and now - last_event >= EVENT_DEBOUNCE:
+                rebuild()
+                dirty = False
+                next_fallback = now + SAFETY_REFRESH_INTERVAL
+            if now >= next_fallback:
+                rebuild()
+                next_fallback = now + SAFETY_REFRESH_INTERVAL
+    finally:
+        if sock is not None:
+            sock.close()
+        try:
+            current = read_pid_record(paths["daemon_pid"])
+            if current and current.get("pid") == os.getpid():
+                os.unlink(paths["daemon_pid"])
+        except OSError:
+            pass
+        lock_file.close()
+
+
+def prepare():
+    store_snapshot()
+
+
+def monitor_origins():
+    result = {}
+    for monitor in hypr_json("monitors"):
+        result[str(monitor.get("id"))] = {
+            "name": monitor.get("name"),
+            "x": int(monitor.get("x", 0)),
+            "y": int(monitor.get("y", 0)),
+        }
+    return result
+
+
+def restore_geometry(address, record):
+    # Restore floating state before applying the saved monitor-local geometry.
+    set_floating(address, bool(record.get("floating")))
+    if not record.get("floating"):
+        # Tiled geometry belongs to the layout; returning the window to its
+        # original workspace and tiled state lets Hyprland restore that layout.
+        return
+
+    size = record.get("size") or [0, 0]
+    at = record.get("at") or [0, 0]
+    origin = record.get("monitor_origin") or {"x": 0, "y": 0}
+    width, height = int(size[0]), int(size[1])
+    x, y = int(at[0]) - int(origin.get("x", 0)), int(at[1]) - int(origin.get("y", 0))
+    selector = window_selector(address)
+    dispatch(
+        "hl.dsp.window.resize({"
+        f"x={width}, y={height}, relative=false, window={selector}"
+        "})"
+    )
+    dispatch(
+        "hl.dsp.window.move({"
+        f"x={x}, y={y}, relative=false, window={selector}"
+        "})"
+    )
+
+
+def saved_fullscreen_mode(client):
+    value = client.get("fullscreen", 0)
+    if isinstance(value, bool):
+        value = 2 if value else 0
+    try:
+        value = int(value or 0)
+    except (TypeError, ValueError):
+        value = 0
+    return "fullscreen" if value == 2 else "maximize" if value == 1 else "none"
+
+
+def unset_saved_fullscreen(address, mode):
+    if mode not in {"fullscreen", "maximize"}:
+        return
+    pause_window_mode_memory()
+    mode_arg = "fullscreen" if mode == "fullscreen" else "maximized"
+    dispatch(
+        "hl.dsp.window.fullscreen({"
+        f"mode={lua_string(mode_arg)}, action=\"unset\", window={window_selector(address)}"
+        "})"
+    )
+
+
+def restore_address(address):
+    if not ADDRESS_RE.fullmatch(address):
+        raise ValueError("window address must look like 0x1234")
+    clients = hypr_json("clients")
+    with locked_state(clients) as (state, state_path, changed):
+        client = next((item for item in clients if item.get("address") == address), None)
+        record = state["minimized"].get(address)
+        if client is None or not client.get("mapped") or not record:
+            return False
+        if (client.get("workspace") or {}).get("name") != SPECIAL_NAME:
+            return False
+        pause_window_mode_memory()
+        origin = record.get("workspace_id") or record.get("workspace_name")
+        move_window(address, origin)
+        restore_geometry(address, record)
+        mode = record.get("mode")
+        if mode in {"fullscreen", "maximize"}:
+            pause_window_mode_memory()
+            fullscreen_mode = "fullscreen" if mode == "fullscreen" else "maximized"
+            dispatch(
+                "hl.dsp.window.fullscreen({"
+                f"mode={lua_string(fullscreen_mode)}, action=\"set\", window={window_selector(address)}"
+                "})"
+            )
+        focus_window(address)
+        state["minimized"].pop(address, None)
+        save_state(state, state_path)
+    sync_slots()
+    return True
+
+
+def toggle(index):
+    clients = hypr_json("clients")
+    active_workspace = hypr_json("activeworkspace")
+    with locked_state(clients) as (state, state_path, changed):
+        visible = ordered_visible(clients, state, active_workspace)
+        if changed:
+            save_state(state, state_path)
+        if index < 1 or index > SLOT_COUNT or index > len(visible):
+            return
+
+        cursor_x, cursor_y = cursor_position()
+        client = visible[index - 1]
+        address = client["address"]
+        workspace = client.get("workspace") or {}
+        record = state["minimized"].get(address)
+        minimized = workspace.get("name") == SPECIAL_NAME and record is not None
+
+        if minimized:
+            pause_window_mode_memory()
+            origin_workspace = record.get("workspace_id") or record.get("workspace_name")
+            move_window(address, origin_workspace)
+            restore_geometry(address, record)
+            mode = record.get("mode")
+            if mode in {"fullscreen", "maximize"}:
+                pause_window_mode_memory()
+                fullscreen_mode = "fullscreen" if mode == "fullscreen" else "maximized"
+                dispatch(
+                    "hl.dsp.window.fullscreen({"
+                    f"mode={lua_string(fullscreen_mode)}, action=\"set\", window={window_selector(address)}"
+                    "})"
+                )
+            focus_window(address)
+            state["minimized"].pop(address, None)
+            save_state(state, state_path)
+        else:
+            origins = monitor_origins()
+            monitor_origin = origins.get(str(client.get("monitor")), {"x": 0, "y": 0})
+            state["minimized"][address] = {
+                "workspace_id": workspace.get("id"),
+                "workspace_name": workspace.get("name"),
+                "monitor": client.get("monitor"),
+                "monitor_origin": monitor_origin,
+                "at": client.get("at") or [0, 0],
+                "size": client.get("size") or [0, 0],
+                "floating": bool(client.get("floating")),
+                "mode": saved_fullscreen_mode(client),
+            }
+            save_state(state, state_path)
+            unset_saved_fullscreen(address, state["minimized"][address]["mode"])
+            move_window(address, SPECIAL_NAME)
+            focus_after_minimize(address, client.get("monitor"))
+
+        # Focusing a window warps the pointer; restore the pointer to the bar.
+        move_cursor(cursor_x, cursor_y)
+    sync_slots()
+
+
+def minimize_address(address):
+    """Minimize one active-window button target using the taskbar state store."""
+    if not ADDRESS_RE.fullmatch(address):
+        raise ValueError("window address must look like 0x1234")
+    clients = hypr_json("clients")
+    client = next((item for item in clients if item.get("address") == address), None)
+    if client is None or not client.get("mapped"):
+        return
+    workspace = client.get("workspace") or {}
+    if workspace.get("name") == SPECIAL_NAME:
+        return
+
+    cursor_x, cursor_y = cursor_position()
+    origins = monitor_origins()
+    monitor_origin = origins.get(str(client.get("monitor")), {"x": 0, "y": 0})
+    with locked_state(clients) as (state, state_path, changed):
+        if changed:
+            save_state(state, state_path)
+        if address in state["minimized"]:
+            return
+        state["minimized"][address] = {
+            "workspace_id": workspace.get("id"),
+            "workspace_name": workspace.get("name"),
+            "monitor": client.get("monitor"),
+            "monitor_origin": monitor_origin,
+            "at": client.get("at") or [0, 0],
+            "size": client.get("size") or [0, 0],
+            "floating": bool(client.get("floating")),
+            "mode": saved_fullscreen_mode(client),
+        }
+        save_state(state, state_path)
+        unset_saved_fullscreen(address, state["minimized"][address]["mode"])
+        move_window(address, SPECIAL_NAME)
+        focus_after_minimize(address, client.get("monitor"))
+
+    # Focusing a window during the special-workspace move may warp the cursor.
+    move_cursor(cursor_x, cursor_y)
+    sync_slots()
+
+
+def main():
+    if len(sys.argv) == 2 and sys.argv[1] in {"daemon", "daemon-start", "snapshot", "prepare"}:
+        command = sys.argv[1]
+        if command == "daemon":
+            daemon()
+        elif command == "daemon-start":
+            daemon_start()
+        else:
+            prepare()
+        return
+    if len(sys.argv) != 3 or sys.argv[1] not in {"render", "toggle", "minimize", "restore"}:
+        raise SystemExit(
+            f"usage: {sys.argv[0]} render|toggle SLOT | minimize ADDRESS | restore ADDRESS | "
+            "daemon|daemon-start|snapshot|prepare"
+        )
+    try:
+        if sys.argv[1] == "minimize":
+            minimize_address(sys.argv[2])
+            return
+        if sys.argv[1] == "restore":
+            restore_address(sys.argv[2])
+            return
+        index = int(sys.argv[2])
+        if sys.argv[1] == "render":
+            render(index)
+        else:
+            toggle(index)
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError,
+            json.JSONDecodeError, RuntimeError, IndexError) as error:
+        print(f"waybar-window-toggle: {error}", file=sys.stderr)
+        if sys.argv[1] == "render":
+            print(json.dumps({"text": "!", "tooltip": str(error), "class": ["error"]}))
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

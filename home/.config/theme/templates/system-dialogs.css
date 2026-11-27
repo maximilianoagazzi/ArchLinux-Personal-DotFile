@@ -1,0 +1,8 @@
+/* Generated; edit style-tokens.conf and palette.conf, not this file. */
+* { font-family: "{{system_dialog.font}}", "{{system_dialog.font_fallback}}", sans-serif; font-size: {{system_dialog.font_size_px}}px; }
+window.system-dialog, window#system-dialog, window.dialog#system-dialog, dialog#system-dialog, #system-dialog { background-color: {{rgba0:color.dialog_background,system_dialog.alpha}}; color: {{color.dialog_text}}; border-radius: {{system_dialog.radius_px}}px; }
+#system-dialog box, #system-dialog label { color: {{color.dialog_text}}; background-color: transparent; }
+#system-dialog entry { color: {{color.dialog_text}}; caret-color: {{derived.accent.dialog_accent}}; background-color: {{rgba0:color.dialog_surface,system_dialog.entry_alpha}}; background-image: none; border: {{ui.border_width_px}}px solid {{derived.background.dialog_border}}; border-radius: {{system_dialog.control_radius_px}}px; padding: 4px 9px; box-shadow: none; }
+#system-dialog entry:focus { border-color: {{derived.accent.dialog_accent}}; }
+#system-dialog button { color: {{color.dialog_text}}; background-color: {{rgba0:color.dialog_surface,system_dialog.button_alpha}}; background-image: none; border: {{ui.border_width_px}}px solid {{derived.background.dialog_border}}; border-radius: {{system_dialog.control_radius_px}}px; padding: 3px 12px; box-shadow: none; text-shadow: none; }
+#system-dialog button:hover { background-color: {{derived.background.dialog_hover}}; border-color: {{derived.accent.dialog_accent}}; }

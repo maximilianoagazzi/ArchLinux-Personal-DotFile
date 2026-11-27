@@ -1,0 +1,1971 @@
+diff -ruN a/wofi-v1.5.3/meson.build b/meson.build
+--- a/wofi-v1.5.3/meson.build	2026-01-06 03:20:21.000000000 -0300
++++ b/meson.build	2026-11-17 16:35:10.347008332 -0300
+@@ -5,7 +5,9 @@
+ 
+ inc = include_directories('inc')
+ gtk = dependency('gtk+-3.0')
++gtk_layer_shell = dependency('gtk-layer-shell-0')
+ wayland = dependency('wayland-client')
++json_glib = dependency('json-glib-1.0')
+ threads = dependency('threads')
+ dl = cc.find_library('dl')
+ 
+@@ -33,7 +35,7 @@
+ 			'proto/xdg-output-unstable-v1-protocol.c',
+ 			'proto/xdg-shell-protocol.c']
+ 			
+-deps = [gtk, wayland, dl, threads]
++deps = [gtk, wayland, dl, threads, json_glib]
+ 			
+ if get_option('enable_run')
+ 	sources += 'modes/run.c'
+@@ -75,3 +77,5 @@
+ 				subdirs : subdir)
+ 
+ executable(meson.project_name(), sources, include_directories : inc, dependencies : deps, install : true)
++executable('wofi-apps-context-menu', 'src/wofi-apps-context-menu.c',
++           dependencies : [gtk, gtk_layer_shell], install : false)
+diff -ruN a/wofi-v1.5.3/src/wofi-apps-context-menu.c b/src/wofi-apps-context-menu.c
+--- a/wofi-v1.5.3/src/wofi-apps-context-menu.c	1969-12-31 21:00:00.000000000 -0300
++++ b/src/wofi-apps-context-menu.c	2026-11-17 16:46:55.623067690 -0300
+@@ -0,0 +1,592 @@
++/*
++ * Modal context menu for the customized Wofi Apps grid. The fullscreen
++ * gtk-layer-shell surface is transparent; only the custom-styled menu is visible.
++ */
++#include <gtk/gtk.h>
++#include <gtk-layer-shell.h>
++#include <glib/gstdio.h>
++#include <glib-unix.h>
++#include <signal.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/prctl.h>
++#include <sys/types.h>
++#include <unistd.h>
++
++#define MENU_ARM_DISTANCE 4.0
++#define DESKTOP_MENU_MIN_WIDTH 184
++#define DESKTOP_MENU_MIN_HEIGHT 86
++
++typedef struct {
++    const char *label;
++    const char *action;
++    GtkWidget *event_box;
++    GtkWidget *label_widget;
++    gboolean enabled;
++} Item;
++
++static GtkWidget *window;
++static GtkWidget *fixed;
++static GtkWidget *menu_box;
++static Item items[3];
++static const int item_count = 3;
++static gboolean finished = FALSE;
++static gboolean cleanup_done = FALSE;
++static gboolean hover_armed = FALSE;
++static double arm_x = 0.0;
++static double arm_y = 0.0;
++static int selected = -1;
++static char *state_path;
++static char *dismissed_path;
++static GdkRectangle monitor_geometry;
++static int requested_x;
++static int requested_y;
++static GdkRectangle wofi_geometry;
++static int menu_root_x;
++static int menu_root_y;
++static gboolean have_x = FALSE;
++static gboolean have_y = FALSE;
++static gboolean have_wofi_geometry = FALSE;
++static gboolean allow_uninstall = FALSE;
++
++static char *runtime_path(const char *suffix) {
++    const char *runtime = g_get_user_runtime_dir();
++    if (runtime == NULL || *runtime == '\0') {
++        runtime = "/tmp";
++    }
++    return g_strdup_printf("%s/wofi-apps-context-menu-%u.%s", runtime,
++                           (unsigned int) getuid(), suffix);
++}
++
++static void write_opening_state(void) {
++    if (state_path == NULL) {
++        return;
++    }
++    char *content = g_strdup_printf("pid=%d\nopening=1\nheartbeat=%" G_GINT64_FORMAT "\n",
++                                    (int) getpid(), g_get_real_time() / 1000);
++    GError *error = NULL;
++    if (!g_file_set_contents(state_path, content, -1, &error)) {
++        fprintf(stderr, "wofi-apps-context-menu: could not publish opening state: %s\n",
++                error != NULL ? error->message : "unknown error");
++        g_clear_error(&error);
++    } else {
++        g_chmod(state_path, 0600);
++    }
++    g_free(content);
++}
++
++static void write_state(void) {
++    if (state_path == NULL || menu_box == NULL) {
++        return;
++    }
++    GtkAllocation alloc;
++    gtk_widget_get_allocation(menu_box, &alloc);
++    char *content = g_strdup_printf(
++        "pid=%d\nx=%d\ny=%d\nw=%d\nh=%d\nopening=0\nheartbeat=%" G_GINT64_FORMAT "\n",
++        (int) getpid(), menu_root_x, menu_root_y, alloc.width, alloc.height,
++        g_get_real_time() / 1000);
++    GError *error = NULL;
++    if (!g_file_set_contents(state_path, content, -1, &error)) {
++        fprintf(stderr, "wofi-apps-context-menu: could not write state: %s\n",
++                error != NULL ? error->message : "unknown error");
++        g_clear_error(&error);
++    } else {
++        g_chmod(state_path, 0600);
++    }
++    g_free(content);
++}
++
++static void write_dismissed(void) {
++    if (dismissed_path == NULL) {
++        return;
++    }
++    gint64 now_ms = g_get_real_time() / 1000;
++    char *content = g_strdup_printf("%" G_GINT64_FORMAT "\n", now_ms);
++    GError *error = NULL;
++    if (!g_file_set_contents(dismissed_path, content, -1, &error)) {
++        g_clear_error(&error);
++    } else {
++        g_chmod(dismissed_path, 0600);
++    }
++    g_free(content);
++}
++
++static void cleanup_state(void) {
++    if (cleanup_done) {
++        return;
++    }
++    cleanup_done = TRUE;
++    if (state_path != NULL) {
++        unlink(state_path);
++    }
++    write_dismissed();
++}
++
++static void finish(const char *action) {
++    if (finished) {
++        return;
++    }
++    finished = TRUE;
++    printf("%s\n", action);
++    fflush(stdout);
++    cleanup_state();
++    gtk_main_quit();
++}
++
++static gboolean on_terminate(gpointer data) {
++    (void) data;
++    finish("dismiss");
++    return G_SOURCE_REMOVE;
++}
++
++static void clear_hover(void) {
++    for (int i = 0; i < item_count; ++i) {
++        if (items[i].event_box != NULL) {
++            gtk_style_context_remove_class(
++                gtk_widget_get_style_context(items[i].event_box), "context-hover");
++        }
++    }
++    selected = -1;
++}
++
++static void set_hover(int index) {
++    if (index < 0 || index >= item_count || !items[index].enabled) {
++        clear_hover();
++        return;
++    }
++    if (selected == index) {
++        return;
++    }
++    for (int i = 0; i < item_count; ++i) {
++        gtk_style_context_remove_class(
++            gtk_widget_get_style_context(items[i].event_box), "context-hover");
++    }
++    selected = index;
++    gtk_style_context_add_class(
++        gtk_widget_get_style_context(items[index].event_box), "context-hover");
++}
++
++static int item_at_root(double x, double y) {
++    for (int i = 0; i < item_count; ++i) {
++        if (!items[i].enabled) {
++            continue;
++        }
++        GtkAllocation alloc;
++        gtk_widget_get_allocation(items[i].event_box, &alloc);
++        gint root_x = 0, root_y = 0;
++        gtk_widget_translate_coordinates(items[i].event_box, window, 0, 0,
++                                         &root_x, &root_y);
++        GdkWindow *window_gdk = gtk_widget_get_window(window);
++        gint origin_x = 0, origin_y = 0;
++        if (window_gdk != NULL) {
++            gdk_window_get_origin(window_gdk, &origin_x, &origin_y);
++        }
++        double left = origin_x + root_x;
++        double top = origin_y + root_y;
++        if (x >= left && x < left + alloc.width
++                && y >= top && y < top + alloc.height) {
++            return i;
++        }
++    }
++    return -1;
++}
++
++static gboolean point_in_any_item(double x, double y) {
++    for (int i = 0; i < item_count; ++i) {
++        GtkAllocation alloc;
++        gtk_widget_get_allocation(items[i].event_box, &alloc);
++        gint root_x = 0, root_y = 0;
++        gtk_widget_translate_coordinates(items[i].event_box, window, 0, 0,
++                                         &root_x, &root_y);
++        GdkWindow *window_gdk = gtk_widget_get_window(window);
++        gint origin_x = 0, origin_y = 0;
++        if (window_gdk != NULL) {
++            gdk_window_get_origin(window_gdk, &origin_x, &origin_y);
++        }
++        double left = origin_x + root_x;
++        double top = origin_y + root_y;
++        if (x >= left && x < left + alloc.width
++                && y >= top && y < top + alloc.height) {
++            return TRUE;
++        }
++    }
++    return FALSE;
++}
++
++static gboolean menu_inside(double x, double y) {
++    return point_in_any_item(x, y);
++}
++
++static void move_selection(int direction) {
++    for (int step = 0; step < item_count; ++step) {
++        int next = selected;
++        if (next < 0) {
++            next = direction > 0 ? -1 : 0;
++        }
++        next = (next + direction + item_count) % item_count;
++        if (items[next].enabled) {
++            set_hover(next);
++            return;
++        }
++        selected = next;
++    }
++    clear_hover();
++}
++
++static gboolean on_window_key(GtkWidget *widget, GdkEventKey *event, gpointer data) {
++    (void) widget;
++    (void) data;
++    if (event->keyval == GDK_KEY_Escape) {
++        finish("dismiss");
++        return TRUE;
++    }
++    if (event->keyval == GDK_KEY_Down || event->keyval == GDK_KEY_Right) {
++        hover_armed = TRUE;
++        move_selection(1);
++        return TRUE;
++    }
++    if (event->keyval == GDK_KEY_Up || event->keyval == GDK_KEY_Left) {
++        hover_armed = TRUE;
++        move_selection(-1);
++        return TRUE;
++    }
++    if (event->keyval == GDK_KEY_Return || event->keyval == GDK_KEY_KP_Enter
++            || event->keyval == GDK_KEY_space) {
++        if (selected < 0) {
++            hover_armed = TRUE;
++            move_selection(1);
++        }
++        if (selected >= 0) {
++            finish(items[selected].action);
++        }
++        return TRUE;
++    }
++    return FALSE;
++}
++
++static gboolean on_window_press(GtkWidget *widget, GdkEventButton *event, gpointer data) {
++    (void) widget;
++    (void) data;
++    if (event->button != 1 && event->button != 3) {
++        return TRUE;
++    }
++    if (!menu_inside(event->x_root, event->y_root)) {
++        gboolean inside_wofi = have_wofi_geometry
++            && event->x_root >= wofi_geometry.x
++            && event->x_root < wofi_geometry.x + wofi_geometry.width
++            && event->y_root >= wofi_geometry.y
++            && event->y_root < wofi_geometry.y + wofi_geometry.height;
++        finish(inside_wofi ? "dismiss" : "dismiss-all");
++    }
++    return TRUE;
++}
++
++static gboolean on_window_release(GtkWidget *widget, GdkEventButton *event, gpointer data) {
++    (void) widget;
++    (void) data;
++    if (event->button == 3) {
++        return TRUE;
++    }
++    return FALSE;
++}
++
++static gboolean on_item_press(GtkWidget *widget, GdkEventButton *event, gpointer data) {
++    (void) widget;
++    (void) data;
++    if (event->button == 3) {
++        return TRUE;
++    }
++    return FALSE;
++}
++
++static gboolean on_item_release(GtkWidget *widget, GdkEventButton *event, gpointer data) {
++    (void) widget;
++    (void) data;
++    if (event->button != 1 && event->button != 3) {
++        return TRUE;
++    }
++    finish((const char *) data);
++    return TRUE;
++}
++
++static gboolean on_item_enter(GtkWidget *widget, GdkEventCrossing *event, gpointer data) {
++    (void) widget;
++    (void) event;
++    (void) data;
++    return !hover_armed;
++}
++
++static gboolean on_window_motion(GtkWidget *widget, GdkEventMotion *event, gpointer data) {
++    (void) widget;
++    (void) data;
++    if (finished) {
++        return FALSE;
++    }
++    if (!hover_armed) {
++        double dx = event->x_root - arm_x;
++        double dy = event->y_root - arm_y;
++        if (dx * dx + dy * dy < MENU_ARM_DISTANCE * MENU_ARM_DISTANCE) {
++            return FALSE;
++        }
++        hover_armed = TRUE;
++    }
++    set_hover(item_at_root(event->x_root, event->y_root));
++    return FALSE;
++}
++
++static gboolean on_window_leave(GtkWidget *widget, GdkEventCrossing *event, gpointer data) {
++    (void) widget;
++    (void) event;
++    (void) data;
++    clear_hover();
++    return FALSE;
++}
++
++static gboolean write_state_idle(gpointer data) {
++    (void) data;
++    write_state();
++    return G_SOURCE_REMOVE;
++}
++
++static gboolean heartbeat_state(gpointer data) {
++    (void) data;
++    if (!finished) {
++        write_state();
++        return G_SOURCE_CONTINUE;
++    }
++    return G_SOURCE_REMOVE;
++}
++
++static const char *fallback_css =
++        "window, #context-root, #context-fixed { background-color: transparent; background-image: none; }\n"
++        "#wofi-apps-context-menu {\n"
++        "  background-color: rgba(30,30,46,0.91);\n"
++        "  border: none; border-radius: 12px; padding: 4px;\n"
++        "  box-shadow: none;\n"
++        "}\n"
++        "menuitem#apps-context-item {\n"
++        "  color: #cdd6f4; font-family: \"Adwaita Sans\"; font-size: 11.7px; font-weight: 400;\n"
++        "  padding: 5px 9px; margin: 0;\n"
++        "  border: none; border-radius: 8px; background-color: transparent;\n"
++        "}\n"
++        "menuitem#apps-context-item.context-hover, menuitem#apps-context-item:hover {\n"
++        "  background-color: rgba(49,50,68,0.91); color: #cdd6f4;\n"
++        "}\n"
++        "menuitem#apps-context-item:disabled { color: #7f849c; background-color: transparent; }\n";
++
++static void css_parse_error(GtkCssProvider *provider, GtkCssSection *section,
++                            const GError *error, gpointer data) {
++    (void) provider;
++    (void) section;
++    (void) error;
++    *(gboolean *) data = TRUE;
++}
++
++static void load_css(void) {
++    GtkCssProvider *provider = gtk_css_provider_new();
++    gboolean invalid = FALSE;
++    char *path = g_build_filename(g_get_user_config_dir(), "wofi-apps",
++                                  "context-menu.css", NULL);
++    gulong parse_handler = g_signal_connect(
++        provider, "parsing-error", G_CALLBACK(css_parse_error), &invalid);
++    GError *error = NULL;
++    gboolean loaded = gtk_css_provider_load_from_path(provider, path, &error);
++    g_signal_handler_disconnect(provider, parse_handler);
++    if (!loaded || invalid) {
++        if (error != NULL) {
++            fprintf(stderr, "wofi-apps-context-menu: CSS externo inválido/no disponible (%s); usando fallback embebido\n", error->message);
++        } else if (invalid) {
++            fprintf(stderr, "wofi-apps-context-menu: CSS externo inválido; usando fallback embebido\n");
++        }
++        g_clear_error(&error);
++        g_object_unref(provider);
++        provider = gtk_css_provider_new();
++        gtk_css_provider_load_from_data(provider, fallback_css, -1, NULL);
++    }
++    g_free(path);
++    gtk_style_context_add_provider_for_screen(gdk_screen_get_default(),
++        GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
++    g_object_unref(provider);
++}
++
++static void position_menu(void) {
++    GtkRequisition minimum;
++    GtkRequisition natural;
++    gtk_widget_get_preferred_size(menu_box, &minimum, &natural);
++    int width = MAX(natural.width, DESKTOP_MENU_MIN_WIDTH);
++    int height = MAX(natural.height, DESKTOP_MENU_MIN_HEIGHT);
++    int root_x = (int) arm_x;
++    int root_y = (int) arm_y;
++    const int edge_margin = 4;
++    if (root_x + width > monitor_geometry.x + monitor_geometry.width - edge_margin) {
++        root_x = monitor_geometry.x + monitor_geometry.width - width - edge_margin;
++    }
++    if (root_y + height > monitor_geometry.y + monitor_geometry.height - edge_margin) {
++        root_y = monitor_geometry.y + monitor_geometry.height - height - edge_margin;
++    }
++    if (root_x < monitor_geometry.x + edge_margin) {
++        root_x = monitor_geometry.x + edge_margin;
++    }
++    if (root_y < monitor_geometry.y + edge_margin) {
++        root_y = monitor_geometry.y + edge_margin;
++    }
++    menu_root_x = root_x;
++    menu_root_y = root_y;
++    gint origin_x = 0, origin_y = 0;
++    GdkWindow *gdk_window = gtk_widget_get_window(window);
++    if (gdk_window != NULL) {
++        gdk_window_get_origin(gdk_window, &origin_x, &origin_y);
++    }
++    int local_x = root_x - origin_x;
++    int local_y = root_y - origin_y;
++    gtk_fixed_move(GTK_FIXED(fixed), menu_box, local_x, local_y);
++    gtk_widget_set_size_request(menu_box, width, height);
++}
++
++static gboolean open_menu(gpointer data) {
++    (void) data;
++    hover_armed = FALSE;
++    clear_hover();
++    position_menu();
++    g_timeout_add(50, write_state_idle, NULL);
++    return G_SOURCE_REMOVE;
++}
++
++static GtkWidget *make_item(Item *item) {
++    item->event_box = gtk_menu_item_new_with_label(item->label);
++    gtk_widget_set_sensitive(item->event_box, item->enabled);
++    gtk_widget_set_name(item->event_box, "apps-context-item");
++    GtkWidget *label = gtk_bin_get_child(GTK_BIN(item->event_box));
++    if (GTK_IS_LABEL(label)) {
++        gtk_label_set_xalign(GTK_LABEL(label), 0.0);
++        gtk_widget_set_halign(label, GTK_ALIGN_FILL);
++        /* A GtkMenu normally reserves a 16px leading gutter for indicators.
++         * Its GtkMenuItem in our box has no menu-shell toggle column, so retain
++         * that blank gutter without drawing a mark or submenu arrow. */
++        gtk_widget_set_margin_start(label, 22);
++    }
++    item->label_widget = label;
++    gtk_widget_add_events(item->event_box,
++        GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK
++        | GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK);
++    g_signal_connect(item->event_box, "button-press-event",
++                     G_CALLBACK(on_item_press), NULL);
++    g_signal_connect(item->event_box, "button-release-event",
++                     G_CALLBACK(on_item_release), (gpointer) item->action);
++    g_signal_connect(item->event_box, "enter-notify-event",
++                     G_CALLBACK(on_item_enter), NULL);
++    return item->event_box;
++}
++
++int main(int argc, char **argv) {
++    gtk_init(&argc, &argv);
++    for (int i = 1; i < argc; ++i) {
++        if (strcmp(argv[i], "--x") == 0 && i + 1 < argc) {
++            requested_x = (int) g_ascii_strtoll(argv[++i], NULL, 10);
++            have_x = TRUE;
++        } else if (strcmp(argv[i], "--y") == 0 && i + 1 < argc) {
++            requested_y = (int) g_ascii_strtoll(argv[++i], NULL, 10);
++            have_y = TRUE;
++        } else if (strcmp(argv[i], "--wofi-x") == 0 && i + 1 < argc) {
++            wofi_geometry.x = (int) g_ascii_strtoll(argv[++i], NULL, 10);
++        } else if (strcmp(argv[i], "--wofi-y") == 0 && i + 1 < argc) {
++            wofi_geometry.y = (int) g_ascii_strtoll(argv[++i], NULL, 10);
++        } else if (strcmp(argv[i], "--wofi-w") == 0 && i + 1 < argc) {
++            wofi_geometry.width = (int) g_ascii_strtoll(argv[++i], NULL, 10);
++        } else if (strcmp(argv[i], "--wofi-h") == 0 && i + 1 < argc) {
++            wofi_geometry.height = (int) g_ascii_strtoll(argv[++i], NULL, 10);
++            have_wofi_geometry = TRUE;
++        }
++    }
++    if (!have_x || !have_y) {
++        fprintf(stderr, "uso: %s --x X --y Y --wofi-x X --wofi-y Y --wofi-w W --wofi-h H\n", argv[0]);
++        return 2;
++    }
++    g_set_prgname("wofi-apps-context-menu");
++    pid_t parent_pid = getppid();
++    if (prctl(PR_SET_PDEATHSIG, SIGTERM) != 0 || getppid() != parent_pid || parent_pid == 1) {
++        return 1;
++    }
++    state_path = runtime_path("state");
++    dismissed_path = runtime_path("dismissed");
++    unlink(dismissed_path);
++    atexit(cleanup_state);
++    write_opening_state();
++
++    for (int i = 1; i < argc; ++i) {
++        if (strcmp(argv[i], "--allow-uninstall") == 0) {
++            allow_uninstall = TRUE;
++        }
++    }
++
++    items[0] = (Item){"Abrir", "open", NULL, NULL, TRUE};
++    items[1] = (Item){"Añadir al escritorio", "add", NULL, NULL, TRUE};
++    items[2] = (Item){"Desinstalar", "uninstall", NULL, NULL, allow_uninstall};
++
++    GdkDisplay *display = gdk_display_get_default();
++    GdkMonitor *monitor = gdk_display_get_monitor_at_point(display, requested_x, requested_y);
++    if (monitor == NULL) {
++        fprintf(stderr, "wofi-apps-context-menu: no monitor at cursor position\n");
++        return 1;
++    }
++    gdk_monitor_get_geometry(monitor, &monitor_geometry);
++    arm_x = requested_x;
++    arm_y = requested_y;
++    window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
++    gtk_window_set_decorated(GTK_WINDOW(window), FALSE);
++    gtk_window_set_resizable(GTK_WINDOW(window), FALSE);
++    gtk_window_set_skip_taskbar_hint(GTK_WINDOW(window), TRUE);
++    gtk_window_set_skip_pager_hint(GTK_WINDOW(window), TRUE);
++    gtk_widget_set_name(window, "context-root");
++    gtk_layer_init_for_window(GTK_WINDOW(window));
++    gtk_layer_set_monitor(GTK_WINDOW(window), monitor);
++    gtk_layer_set_namespace(GTK_WINDOW(window), "wofi");
++    gtk_layer_set_layer(GTK_WINDOW(window), GTK_LAYER_SHELL_LAYER_OVERLAY);
++    gtk_layer_set_anchor(GTK_WINDOW(window), GTK_LAYER_SHELL_EDGE_LEFT, TRUE);
++    gtk_layer_set_anchor(GTK_WINDOW(window), GTK_LAYER_SHELL_EDGE_RIGHT, TRUE);
++    gtk_layer_set_anchor(GTK_WINDOW(window), GTK_LAYER_SHELL_EDGE_TOP, TRUE);
++    gtk_layer_set_anchor(GTK_WINDOW(window), GTK_LAYER_SHELL_EDGE_BOTTOM, TRUE);
++    gtk_layer_set_exclusive_zone(GTK_WINDOW(window), -1);
++    gtk_layer_set_keyboard_mode(GTK_WINDOW(window), GTK_LAYER_SHELL_KEYBOARD_MODE_ON_DEMAND);
++    gtk_window_set_accept_focus(GTK_WINDOW(window), TRUE);
++    gtk_widget_add_events(window,
++        GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK
++        | GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK);
++    g_signal_connect(window, "key-press-event", G_CALLBACK(on_window_key), NULL);
++    g_signal_connect(window, "button-press-event", G_CALLBACK(on_window_press), NULL);
++    g_signal_connect(window, "button-release-event", G_CALLBACK(on_window_release), NULL);
++    g_signal_connect(window, "motion-notify-event", G_CALLBACK(on_window_motion), NULL);
++    g_signal_connect(window, "leave-notify-event", G_CALLBACK(on_window_leave), NULL);
++    g_unix_signal_add(SIGTERM, on_terminate, NULL);
++    g_unix_signal_add(SIGINT, on_terminate, NULL);
++
++    fixed = gtk_fixed_new();
++    gtk_widget_set_name(fixed, "context-fixed");
++    gtk_container_add(GTK_CONTAINER(window), fixed);
++
++    gtk_window_set_default_size(GTK_WINDOW(window),
++                                monitor_geometry.width, monitor_geometry.height);
++    gtk_widget_show_all(window);
++    load_css();
++
++    menu_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
++    gtk_widget_set_name(menu_box, "wofi-apps-context-menu");
++    gtk_widget_set_halign(menu_box, GTK_ALIGN_START);
++    gtk_widget_set_valign(menu_box, GTK_ALIGN_START);
++    for (int i = 0; i < item_count; ++i) {
++        gtk_box_pack_start(GTK_BOX(menu_box), make_item(&items[i]), TRUE, TRUE, 0);
++    }
++    gtk_fixed_put(GTK_FIXED(fixed), menu_box, 0, 0);
++    gtk_widget_show_all(menu_box);
++
++    g_idle_add(open_menu, NULL);
++    g_timeout_add_seconds(1, heartbeat_state, NULL);
++    gtk_main();
++    cleanup_state();
++    g_free(state_path);
++    state_path = NULL;
++    g_free(dismissed_path);
++    dismissed_path = NULL;
++    return 0;
++}
+diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
+--- a/wofi-v1.5.3/src/wofi.c	2026-01-06 03:20:21.000000000 -0300
++++ b/src/wofi.c	2026-11-17 16:35:10.352253123 -0300
+@@ -16,10 +16,12 @@
+  */
+ 
+ #include <wofi.h>
++#include <json-glib/json-glib.h>
+ 
+ #include <ctype.h>
+ #include <dlfcn.h>
+ #include <errno.h>
++#include <math.h>
+ #include <string.h>
+ #include <libgen.h>
+ #include <unistd.h>
+@@ -44,6 +46,19 @@
+ #define PROTO_VERSION(v1, v2) (v1 < v2 ? v1 : v2)
+ #define _UNUSED(x) (void)(x)
+ #define CUSTOM_KEY_NUMBER 20
++#define APPS_GRID_WINDOW_WIDTH 372
++#define APPS_GRID_SEARCH_AND_FRAME_HEIGHT 74
++#define APPS_GRID_CELL_WIDTH 87
++#define APPS_GRID_CELL_HEIGHT 67
++#define APPS_GRID_VISIBLE_ROWS 6
++#define APPS_GRID_SCROLL_HEIGHT (APPS_GRID_CELL_HEIGHT * APPS_GRID_VISIBLE_APP_ROWS)
++#define APPS_GRID_RECENT_TITLE_HEIGHT 33
++#define APPS_GRID_APPS_TITLE_HEIGHT (APPS_GRID_CELL_HEIGHT - APPS_GRID_RECENT_TITLE_HEIGHT)
++#define APPS_GRID_HEADER_HEIGHT (2 * APPS_GRID_CELL_HEIGHT)
++#define APPS_GRID_VISIBLE_APP_ROWS 3
++#define APPS_GRID_WINDOW_HEIGHT (APPS_GRID_SEARCH_AND_FRAME_HEIGHT + APPS_GRID_HEADER_HEIGHT + APPS_GRID_CELL_HEIGHT * APPS_GRID_VISIBLE_APP_ROWS)
++/* GTK's layer-shell surface includes 2px of implicit vertical window padding. */
++#define APPS_GRID_WINDOW_REQUEST_HEIGHT (APPS_GRID_WINDOW_HEIGHT - 4)
+ 
+ #define USR_PLUGIN_LOCATION "/usr/lib/wofi"
+ #define SYS_PLUGIN_LOCATION "/lib/wofi"
+@@ -70,7 +85,8 @@
+ static uint64_t width, height;
+ static char* x, *y;
+ static struct zwlr_layer_shell_v1* shell = NULL;
+-static GtkWidget* window, *outer_box, *scroll, *entry, *inner_box, *previous_selection = NULL;
++static GtkWidget* window, *outer_box, *scroll, *entry, *inner_box, *recent_box, *previous_selection = NULL;
++static GtkWidget* recent_title = NULL, *apps_title = NULL;
+ static gchar* filter = NULL;
+ static char* mode = NULL;
+ static bool allow_images, allow_markup;
+@@ -115,6 +131,179 @@
+ static bool single_click = false;
+ static bool hide_search = false;
+ static char* stylesheet = NULL;
++
++static GtkWidget* grid_tooltip = NULL;
++static GtkWidget* grid_tooltip_label = NULL;
++static guint grid_tooltip_timeout = 0;
++static GtkFlowBoxChild* grid_hover_child = NULL;
++static gint grid_pointer_x = -1;
++static gint grid_pointer_y = -1;
++static gboolean apps_grid_has_recent = FALSE;
++static gboolean grid_adjustment_changing = FALSE;
++static gdouble grid_smooth_scroll = 0.0;
++static gboolean apps_context_menu_active = FALSE;
++
++#define APPS_GRID_RECENT_PREFIX "__WOFI_RECENT_ITEM__"
++#define APPS_GRID_APP_PREFIX "__WOFI_APP_ITEM__"
++#define APPS_GRID_RECENT_PAD_PREFIX "__WOFI_RECENT_PAD__"
++#define APPS_GRID_RECENT_TITLE_PREFIX "__WOFI_RECENT_TITLE__"
++#define APPS_GRID_APPS_TITLE_PREFIX "__WOFI_APPS_TITLE__"
++#define APPS_GRID_HEADER_PAD_PREFIX "__WOFI_HEADER_PAD__"
++#define APPS_GRID_ADD_SENTINEL "__WOFI_ADD_TO_DESKTOP__"
++#define APPS_GRID_UNINSTALL_SENTINEL "__WOFI_UNINSTALL__"
++
++static bool apps_grid_enabled(void) {
++	const char* value = getenv("WOFI_APPS_GRID");
++	return value != NULL && value[0] == '1' && value[1] == '\0';
++}
++
++static const char* apps_grid_kind_for_line(char** text, char** search_text,
++		gboolean* uninstallable) {
++	if(uninstallable != NULL) {
++		*uninstallable = FALSE;
++	}
++	struct marker {
++		const char* prefix;
++		const char* kind;
++	};
++	static const struct marker markers[] = {
++		{APPS_GRID_RECENT_PREFIX, "recent-item"},
++		{APPS_GRID_APP_PREFIX, "app"},
++		{APPS_GRID_RECENT_PAD_PREFIX, "recent-pad"},
++		{APPS_GRID_RECENT_TITLE_PREFIX, "recent-title"},
++		{APPS_GRID_APPS_TITLE_PREFIX, "apps-title"},
++		{APPS_GRID_HEADER_PAD_PREFIX, "header-pad"},
++	};
++	for(size_t i = 0; i < sizeof(markers) / sizeof(markers[0]); ++i) {
++		size_t length = strlen(markers[i].prefix);
++		if(strncmp(*text, markers[i].prefix, length) == 0) {
++			*text += length;
++			if(*search_text != NULL && strncmp(*search_text, markers[i].prefix, length) == 0) {
++				*search_text += length;
++			}
++			if(strcmp(markers[i].kind, "app") == 0
++					|| strcmp(markers[i].kind, "recent-item") == 0) {
++				char* separator = strstr(*text, "__");
++				if(separator != NULL) {
++					if(uninstallable != NULL
++							&& strstr(*text, "-u1") != NULL
++							&& strstr(*text, "-u1") < separator) {
++						*uninstallable = TRUE;
++					}
++					*text = separator + 2;
++				}
++				if(*search_text != NULL) {
++					separator = strstr(*search_text, "__");
++					if(separator != NULL) {
++						*search_text = separator + 2;
++					}
++				}
++			}
++			const char* kind = markers[i].kind;
++			if(strcmp(markers[i].kind, "header-pad") == 0
++					|| strcmp(markers[i].kind, "recent-pad") == 0) {
++				gboolean apps_title_pad = FALSE;
++				while(g_ascii_isdigit(**text)) {
++					apps_title_pad = apps_title_pad || (**text >= '3');
++					++*text;
++				}
++				if(*search_text != NULL) {
++					while(g_ascii_isdigit(**search_text)) {
++						++*search_text;
++					}
++				}
++				if(strcmp(markers[i].kind, "header-pad") == 0 && apps_title_pad) {
++					kind = "header-pad-apps";
++				}
++			}
++			if(strcmp(markers[i].kind, "recent-title") == 0
++					|| strcmp(markers[i].kind, "recent-item") == 0) {
++				apps_grid_has_recent = TRUE;
++			}
++			return kind;
++		}
++	}
++	return "app";
++}
++
++static const char* apps_grid_kind_for_child(GtkFlowBoxChild* child) {
++	if(child == NULL) {
++		return NULL;
++	}
++	GtkWidget* box = gtk_bin_get_child(GTK_BIN(child));
++	if(box == NULL || !WOFI_IS_PROPERTY_BOX(box)) {
++		return NULL;
++	}
++	return wofi_property_box_get_property(WOFI_PROPERTY_BOX(box), "grid-kind");
++}
++
++static gboolean apps_grid_kind_is_app(const char* kind) {
++	return kind != NULL && (strcmp(kind, "app") == 0 || strcmp(kind, "recent-item") == 0);
++}
++
++static GtkFlowBoxChild* first_selectable_child(void) {
++	if(!apps_grid_enabled()) {
++		return gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(inner_box), 0);
++	}
++	if(apps_grid_has_recent && recent_box != NULL) {
++		GList* recent = gtk_container_get_children(GTK_CONTAINER(recent_box));
++		for(GList* node = recent; node != NULL; node = node->next) {
++			if(gtk_widget_get_visible(GTK_WIDGET(node->data))) {
++				GtkFlowBoxChild* child = GTK_FLOW_BOX_CHILD(node->data);
++				g_list_free(recent);
++				return child;
++			}
++		}
++		g_list_free(recent);
++	}
++	GList* children = gtk_container_get_children(GTK_CONTAINER(inner_box));
++	GtkFlowBoxChild* result = NULL;
++	for(GList* node = children; node != NULL; node = node->next) {
++		GtkFlowBoxChild* child = GTK_FLOW_BOX_CHILD(node->data);
++		if(gtk_widget_get_visible(GTK_WIDGET(child))
++				&& apps_grid_kind_is_app(apps_grid_kind_for_child(child))) {
++			result = child;
++			break;
++		}
++	}
++	g_list_free(children);
++	return result;
++}
++
++static GtkFlowBoxChild* selectable_child_at(gint wanted) {
++	if(!apps_grid_enabled()) {
++		return gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(inner_box), wanted);
++	}
++	if(apps_grid_has_recent && recent_box != NULL) {
++		GList* recent = gtk_container_get_children(GTK_CONTAINER(recent_box));
++		for(GList* node = recent; node != NULL; node = node->next) {
++			if(!gtk_widget_get_visible(GTK_WIDGET(node->data))) {
++				continue;
++			}
++			if(wanted-- == 0) {
++				GtkFlowBoxChild* child = GTK_FLOW_BOX_CHILD(node->data);
++				g_list_free(recent);
++				return child;
++			}
++		}
++		g_list_free(recent);
++	}
++	GList* children = gtk_container_get_children(GTK_CONTAINER(inner_box));
++	GtkFlowBoxChild* result = NULL;
++	for(GList* node = children; node != NULL; node = node->next) {
++		GtkFlowBoxChild* child = GTK_FLOW_BOX_CHILD(node->data);
++		if(!gtk_widget_get_visible(GTK_WIDGET(child))
++				|| !apps_grid_kind_is_app(apps_grid_kind_for_child(child))) {
++			continue;
++		}
++		if(wanted-- == 0) {
++			result = child;
++			break;
++		}
++	}
++	g_list_free(children);
++	return result;
++}
+ static GdkModifierType shift_mask = GDK_SHIFT_MASK;
+ static GdkModifierType ctrl_mask = GDK_CONTROL_MASK;
+ static GdkModifierType alt_mask = GDK_MOD1_MASK;
+@@ -225,9 +414,21 @@
+ 		filter = strdup(new_filter);
+ 		gtk_flow_box_invalidate_filter(GTK_FLOW_BOX(inner_box));
+ 		gtk_flow_box_invalidate_sort(GTK_FLOW_BOX(inner_box));
+-		GtkFlowBoxChild* child = gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(inner_box), 0);
++		if(apps_grid_enabled()) {
++			gboolean show_sections = new_filter[0] == '\0';
++			gtk_widget_set_visible(recent_title, show_sections);
++			gtk_widget_set_visible(recent_box, show_sections);
++			gtk_widget_set_visible(apps_title, show_sections);
++			GtkAdjustment* adjustment = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
++			gtk_adjustment_set_value(adjustment, 0);
++			gtk_flow_box_unselect_all(GTK_FLOW_BOX(inner_box));
++		}
++		GtkFlowBoxChild* child = first_selectable_child();
+ 		if(child != NULL) {
+ 			gtk_flow_box_select_child(GTK_FLOW_BOX(inner_box), child);
++			if(apps_grid_enabled()) {
++				gtk_widget_grab_focus(GTK_WIDGET(child));
++			}
+ 		}
+ 	}
+ 	return G_SOURCE_CONTINUE;
+@@ -364,7 +565,13 @@
+ 					GtkWidget* label = gtk_label_new(data1);
+ 					gtk_widget_set_name(label, "text");
+ 					gtk_label_set_use_markup(GTK_LABEL(label), allow_markup);
+-					gtk_label_set_xalign(GTK_LABEL(label), 0);
++					gtk_label_set_xalign(GTK_LABEL(label), apps_grid_enabled() ? 0.5 : 0);
++					if(apps_grid_enabled()) {
++						gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
++						gtk_label_set_max_width_chars(GTK_LABEL(label), 12);
++						gtk_widget_set_hexpand(label, TRUE);
++						gtk_widget_set_halign(label, GTK_ALIGN_FILL);
++					}
+ 					if(line_wrap >= 0) {
+ 						gtk_label_set_line_wrap(GTK_LABEL(label), TRUE);
+ 						gtk_label_set_line_wrap_mode(GTK_LABEL(label), line_wrap);
+@@ -407,12 +614,25 @@
+ 	gtk_style_context_add_class(style, "entry");
+ }
+ 
++static GtkWidget* find_text_label(GtkWidget* widget);
++
+ static GtkWidget* create_label(char* mode, char* text, char* search_text, char* action) {
+-	GtkWidget* box = wofi_property_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
++	gboolean uninstallable = FALSE;
++	const char* grid_kind = apps_grid_enabled()
++		? apps_grid_kind_for_line(&text, &search_text, &uninstallable) : NULL;
++	GtkOrientation orientation = apps_grid_enabled() ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL;
++	gint spacing = apps_grid_enabled() ? 2 : 0;
++	GtkWidget* box = wofi_property_box_new(orientation, spacing);
+ 
+ 	wofi_property_box_add_property(WOFI_PROPERTY_BOX(box), "action", action);
+ 
+ 	setup_label(mode, WOFI_PROPERTY_BOX(box));
++	if(grid_kind != NULL) {
++		wofi_property_box_add_property(WOFI_PROPERTY_BOX(box), "grid-kind", (char*) grid_kind);
++		gtk_style_context_add_class(gtk_widget_get_style_context(box), grid_kind);
++		wofi_property_box_add_property(WOFI_PROPERTY_BOX(box), "uninstallable",
++			uninstallable ? "true" : "false");
++	}
+ 
+ 	char* nodetext = text;
+ 	if (pre_display_cmd != NULL) {
+@@ -511,13 +731,37 @@
+ 		GtkWidget* label = gtk_label_new(text);
+ 		gtk_widget_set_name(label, "text");
+ 		gtk_label_set_use_markup(GTK_LABEL(label), allow_markup);
+-		gtk_label_set_xalign(GTK_LABEL(label), 0);
++		gtk_label_set_xalign(GTK_LABEL(label), apps_grid_enabled() ? 0.5 : 0);
++		if(apps_grid_enabled()) {
++			gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
++						gtk_label_set_max_width_chars(GTK_LABEL(label), 12);
++						gtk_widget_set_hexpand(label, TRUE);
++						gtk_widget_set_halign(label, GTK_ALIGN_FILL);
++		}
+ 		if(line_wrap >= 0) {
+ 			gtk_label_set_line_wrap(GTK_LABEL(label), TRUE);
+ 			gtk_label_set_line_wrap_mode(GTK_LABEL(label), line_wrap);
+ 		}
+ 		gtk_container_add(GTK_CONTAINER(box), label);
+ 	}
++	if(grid_kind != NULL && strcmp(grid_kind, "recent-item") == 0) {
++		GtkWidget* label = find_text_label(box);
++		if(label != NULL) {
++			gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
++			gtk_label_set_width_chars(GTK_LABEL(label), 8);
++			gtk_label_set_max_width_chars(GTK_LABEL(label), 8);
++			gtk_widget_set_size_request(label, 72, -1);
++		}
++	}
++	if(grid_kind != NULL
++			&& (strcmp(grid_kind, "recent-title") == 0 || strcmp(grid_kind, "apps-title") == 0)) {
++		GtkWidget* title = find_text_label(box);
++		if(title != NULL) {
++			gtk_label_set_xalign(GTK_LABEL(title), 0);
++			gtk_widget_set_valign(title, GTK_ALIGN_CENTER);
++			gtk_widget_set_halign(title, GTK_ALIGN_FILL);
++		}
++	}
+ 	if(parse_search) {
+ 		search_text = strdup(search_text);
+ 		if(allow_images) {
+@@ -560,6 +804,9 @@
+ static void activate_item(GtkFlowBox* flow_box, GtkFlowBoxChild* row, gpointer data) {
+ 	(void) flow_box;
+ 	(void) data;
++	if(apps_grid_enabled() && !apps_grid_kind_is_app(apps_grid_kind_for_child(row))) {
++		return;
++	}
+ 	GtkWidget* box = gtk_bin_get_child(GTK_BIN(row));
+ 	bool primary_action = GTK_IS_EXPANDER(box);
+ 	if(primary_action) {
+@@ -576,6 +823,18 @@
+ }
+ 
+ static void update_surface_size(void) {
++	/* The app grid has a measured fixed surface. Do not derive its geometry
++	 * from widget allocations: hover state changes can cause GTK to allocate
++	 * children again, which must not feed back into the layer size. */
++	if(apps_grid_enabled()) {
++		if(shell != NULL) {
++			zwlr_layer_surface_v1_set_size(wlr_surface, APPS_GRID_WINDOW_WIDTH, APPS_GRID_WINDOW_REQUEST_HEIGHT);
++			wl_surface_commit(wl_surface);
++		}
++		gtk_window_resize(GTK_WINDOW(window), APPS_GRID_WINDOW_WIDTH, APPS_GRID_WINDOW_REQUEST_HEIGHT);
++		return;
++	}
++
+ 	int64_t scroll_width = 0;
+ 	int64_t scroll_height = 0;
+ 	if(lines > 0) {
+@@ -632,6 +891,11 @@
+ 		update_surface_size();
+ 		return;
+ 	}
++	/* Grid children keep their natural, homogeneous allocation. The generic
++	 * line-height rounding below is for Wofi's regular list modes only. */
++	if(apps_grid_enabled()) {
++		return;
++	}
+ 
+ 	if(resize_expander) {
+ 		return;
+@@ -660,6 +924,514 @@
+ 	}
+ }
+ 
++static void grid_set_pointer_mode(gboolean mouse_mode) {
++	GtkStyleContext* context = gtk_widget_get_style_context(inner_box);
++	GtkStyleContext* recent_context = recent_box == NULL ? NULL : gtk_widget_get_style_context(recent_box);
++	if(mouse_mode) {
++		gtk_style_context_add_class(context, "mouse-mode");
++		gtk_style_context_remove_class(context, "keyboard-mode");
++		if(recent_context != NULL) {
++			gtk_style_context_add_class(recent_context, "mouse-mode");
++		}
++	} else {
++		gtk_style_context_remove_class(context, "mouse-mode");
++		gtk_style_context_add_class(context, "keyboard-mode");
++		if(recent_context != NULL) {
++			gtk_style_context_remove_class(recent_context, "mouse-mode");
++		}
++	}
++}
++
++static gboolean grid_pointer_inside(gint x, gint y) {
++	GtkAllocation alloc;
++	gtk_widget_get_allocation(inner_box, &alloc);
++	return x >= 0 && y >= 0 && x < alloc.width && y < alloc.height;
++}
++
++static GtkWidget* find_text_label(GtkWidget* widget) {
++	if(GTK_IS_LABEL(widget) && strcmp(gtk_widget_get_name(widget), "text") == 0) {
++		return widget;
++	}
++	if(GTK_IS_CONTAINER(widget)) {
++		GList* children = gtk_container_get_children(GTK_CONTAINER(widget));
++		GtkWidget* found = NULL;
++		for(GList* node = children; node != NULL; node = node->next) {
++			found = find_text_label(GTK_WIDGET(node->data));
++			if(found != NULL) {
++				break;
++			}
++		}
++		g_list_free(children);
++		return found;
++	}
++	return NULL;
++}
++
++static void clear_grid_hover(void) {
++	if(grid_tooltip_timeout != 0) {
++		g_source_remove(grid_tooltip_timeout);
++		grid_tooltip_timeout = 0;
++	}
++	if(grid_tooltip != NULL) {
++		gtk_widget_hide(grid_tooltip);
++	}
++	if(grid_hover_child != NULL) {
++		g_object_remove_weak_pointer(G_OBJECT(grid_hover_child), (gpointer*) &grid_hover_child);
++		gtk_style_context_remove_class(gtk_widget_get_style_context(GTK_WIDGET(grid_hover_child)), "grid-hover");
++	}
++	grid_hover_child = NULL;
++}
++
++static void place_grid_tooltip(GtkWidget* child) {
++	GtkAllocation alloc;
++	gtk_widget_get_allocation(child, &alloc);
++	gint x = 0, y = 0;
++	gtk_widget_translate_coordinates(child, window, 0, 0, &x, &y);
++	GtkRequisition req;
++	gtk_widget_get_preferred_size(grid_tooltip, &req, NULL);
++	gint width = gtk_widget_get_allocated_width(window);
++	gint height = gtk_widget_get_allocated_height(window);
++	gint tx = x + (alloc.width - req.width) / 2;
++	gint ty = y + alloc.height + 6;
++	if(ty + req.height > height - 4) {
++		ty = y - req.height - 6;
++	}
++	if(ty < 4) {
++		ty = 4;
++	}
++	if(tx + req.width > width - 4) {
++		tx = width - req.width - 4;
++	}
++	if(tx < 4) {
++		tx = 4;
++	}
++	gtk_widget_set_margin_start(grid_tooltip, tx);
++	gtk_widget_set_margin_top(grid_tooltip, ty);
++}
++
++static gboolean show_grid_tooltip(gpointer data) {
++	GtkWidget* child = GTK_WIDGET(data);
++	grid_tooltip_timeout = 0;
++	if(apps_context_menu_active) {
++		return G_SOURCE_REMOVE;
++	}
++	if(child != GTK_WIDGET(grid_hover_child) || grid_tooltip == NULL) {
++		return G_SOURCE_REMOVE;
++	}
++	if(!apps_grid_kind_is_app(apps_grid_kind_for_child(GTK_FLOW_BOX_CHILD(child)))) {
++		return G_SOURCE_REMOVE;
++	}
++	GtkWidget* label = find_text_label(child);
++	if(label == NULL) {
++		return G_SOURCE_REMOVE;
++	}
++	PangoLayout* layout = gtk_label_get_layout(GTK_LABEL(label));
++	if(layout == NULL || !pango_layout_is_ellipsized(layout)) {
++		return G_SOURCE_REMOVE;
++	}
++	const gchar* full_name = gtk_label_get_text(GTK_LABEL(label));
++	if(full_name != NULL && *full_name != 0) {
++		gtk_label_set_text(GTK_LABEL(grid_tooltip_label), full_name);
++		gtk_widget_show(grid_tooltip_label);
++		gtk_widget_show(grid_tooltip);
++		place_grid_tooltip(child);
++	}
++	return G_SOURCE_REMOVE;
++}
++
++static void update_grid_hover(gint x, gint y) {
++	GtkFlowBoxChild* child = NULL;
++	gboolean app_child = FALSE;
++	if(recent_box != NULL) {
++		gint recent_x = 0, recent_y = 0;
++		gtk_widget_get_pointer(recent_box, &recent_x, &recent_y);
++		child = gtk_flow_box_get_child_at_pos(GTK_FLOW_BOX(recent_box), recent_x, recent_y);
++		if(child != NULL && g_strcmp0(apps_grid_kind_for_child(child), "recent-item") != 0) {
++			child = NULL;
++		}
++	}
++	if(child == NULL) {
++		child = gtk_flow_box_get_child_at_pos(GTK_FLOW_BOX(inner_box), x, y);
++		app_child = child != NULL && apps_grid_kind_is_app(apps_grid_kind_for_child(child));
++		if(!app_child) {
++			child = NULL;
++		}
++	}
++	if(getenv("WOFI_APPS_DEBUG") != NULL) {
++		fprintf(stderr, "grid hover %d,%d child=%p\n", x, y, (void*) child);
++	}
++	if(child != NULL) {
++		grid_set_pointer_mode(TRUE);
++	}
++	if(child != grid_hover_child) {
++		clear_grid_hover();
++		if(child != NULL) {
++			grid_hover_child = child;
++			g_object_add_weak_pointer(G_OBJECT(child), (gpointer*) &grid_hover_child);
++			gtk_style_context_add_class(gtk_widget_get_style_context(GTK_WIDGET(child)), "grid-hover");
++			if(app_child) {
++				grid_tooltip_timeout = g_timeout_add(1000, show_grid_tooltip, child);
++			}
++		}
++	}
++}
++
++static gboolean grid_motion(GtkWidget* widget, GdkEventMotion* event, gpointer data) {
++	(void) widget;
++	(void) event;
++	(void) data;
++	if(!apps_grid_enabled()) {
++		return FALSE;
++	}
++	gint x = 0, y = 0;
++	gtk_widget_get_pointer(inner_box, &x, &y);
++	if(grid_pointer_inside(x, y)) {
++		grid_set_pointer_mode(TRUE);
++	}
++	grid_pointer_x = x;
++	grid_pointer_y = y;
++	update_grid_hover(x, y);
++	return FALSE;
++}
++
++static gboolean recent_grid_motion(GtkWidget* widget, GdkEventMotion* event, gpointer data) {
++	(void) widget;
++	(void) event;
++	(void) data;
++	if(apps_grid_enabled()) {
++		grid_set_pointer_mode(TRUE);
++		gint x = 0, y = 0;
++		gtk_widget_get_pointer(inner_box, &x, &y);
++		update_grid_hover(x, y);
++	}
++	return FALSE;
++}
++
++static gboolean grid_poll(gpointer data) {
++	(void) data;
++	if(!apps_grid_enabled()) {
++		return G_SOURCE_CONTINUE;
++	}
++	if(apps_context_menu_active) {
++		return G_SOURCE_CONTINUE;
++	}
++	gint x = 0, y = 0;
++	gtk_widget_get_pointer(inner_box, &x, &y);
++	if(x != grid_pointer_x || y != grid_pointer_y) {
++		if(grid_pointer_inside(x, y)) {
++			grid_set_pointer_mode(TRUE);
++		}
++		grid_pointer_x = x;
++		grid_pointer_y = y;
++	}
++	/* Recheck both sections so a stationary pointer follows rows as the shared
++	 * viewport scrolls, without preserving hover in the other section. */
++	update_grid_hover(x, y);
++	return G_SOURCE_CONTINUE;
++}
++
++static gboolean grid_leave(GtkWidget* widget, GdkEventCrossing* event, gpointer data) {
++	(void) widget;
++	(void) event;
++	(void) data;
++	clear_grid_hover();
++	return FALSE;
++}
++
++static gboolean grid_key_press(GtkWidget* widget, GdkEventKey* event, gpointer data) {
++	(void) widget;
++	(void) event;
++	(void) data;
++	if(apps_grid_enabled()) {
++		clear_grid_hover();
++		grid_set_pointer_mode(FALSE);
++	}
++	return FALSE;
++}
++
++static char* apps_context_runtime_path(const char* suffix) {
++	const char* runtime = g_get_user_runtime_dir();
++	if(runtime == NULL || *runtime == '\0') {
++		runtime = "/tmp";
++	}
++	return g_strdup_printf("%s/wofi-apps-context-menu-%u.%s", runtime,
++			(unsigned int) getuid(), suffix);
++}
++
++static char* apps_context_helper_path(void) {
++	const char* override = getenv("WOFI_APPS_CONTEXT_MENU");
++	if(override != NULL && *override != '\0') {
++		return g_strdup(override);
++	}
++	gchar* executable = g_file_read_link("/proc/self/exe", NULL);
++	if(executable != NULL) {
++		gchar* directory = g_path_get_dirname(executable);
++		gchar* sibling = g_build_filename(directory, "wofi-apps-context-menu", NULL);
++		g_free(directory);
++		g_free(executable);
++		if(g_file_test(sibling, G_FILE_TEST_IS_EXECUTABLE)) {
++			return sibling;
++		}
++		g_free(sibling);
++	}
++	return g_strdup("/usr/lib/wofi-apps/wofi-apps-context-menu");
++}
++
++static void apps_context_write_opening_state(const char* state_path) {
++	gchar* contents = g_strdup_printf("pid=%d\nopening=1\n", (int) getpid());
++	if(g_file_set_contents(state_path, contents, -1, NULL)) {
++		chmod(state_path, 0600);
++	}
++	g_free(contents);
++}
++
++static void apps_context_write_dismissed(const char* dismissed_path) {
++	gchar* contents = g_strdup_printf("%" G_GINT64_FORMAT "\n", g_get_real_time() / 1000);
++	if(g_file_set_contents(dismissed_path, contents, -1, NULL)) {
++		chmod(dismissed_path, 0600);
++	}
++	g_free(contents);
++}
++
++static gboolean apps_context_get_cursor_root(gint* root_x, gint* root_y) {
++	gchar* argv[] = {"hyprctl", "cursorpos", NULL};
++	gchar* output = NULL;
++	gint status = -1;
++	if(!g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL,
++			&output, NULL, &status, NULL)
++			|| !WIFEXITED(status) || WEXITSTATUS(status) != 0 || output == NULL) {
++		g_free(output);
++		return FALSE;
++	}
++	gchar* comma = strchr(output, ',');
++	if(comma == NULL) {
++		g_free(output);
++		return FALSE;
++	}
++	*comma = '\0';
++	gchar* x_text = g_strstrip(output);
++	gchar* y_text = g_strstrip(comma + 1);
++	gchar* x_end = NULL;
++	gchar* y_end = NULL;
++	gint64 x = g_ascii_strtoll(x_text, &x_end, 10);
++	gint64 y = g_ascii_strtoll(y_text, &y_end, 10);
++	gboolean valid = x_end != x_text && *x_end == '\0' && y_end != y_text && *y_end == '\0';
++	if(valid) {
++		*root_x = (gint) x;
++		*root_y = (gint) y;
++	}
++	g_free(output);
++	return valid;
++}
++
++static gboolean apps_context_find_layer_geometry(JsonNode* node, gint pid, GdkRectangle* rect) {
++	if(JSON_NODE_HOLDS_OBJECT(node)) {
++		JsonObject* object = json_node_get_object(node);
++		if(json_object_has_member(object, "pid") && json_object_has_member(object, "namespace")
++				&& json_object_get_int_member(object, "pid") == pid
++				&& g_strcmp0(json_object_get_string_member(object, "namespace"), "wofi") == 0
++				&& json_object_has_member(object, "x") && json_object_has_member(object, "y")
++				&& json_object_has_member(object, "w") && json_object_has_member(object, "h")) {
++			rect->x = (gint) json_object_get_int_member(object, "x");
++			rect->y = (gint) json_object_get_int_member(object, "y");
++			rect->width = (gint) json_object_get_int_member(object, "w");
++			rect->height = (gint) json_object_get_int_member(object, "h");
++			return rect->width > 0 && rect->height > 0;
++		}
++		GList* members = json_object_get_members(object);
++		for(GList* item = members; item != NULL; item = item->next) {
++			if(apps_context_find_layer_geometry(json_object_get_member(object, item->data), pid, rect)) {
++				g_list_free(members);
++				return TRUE;
++			}
++		}
++		g_list_free(members);
++	} else if(JSON_NODE_HOLDS_ARRAY(node)) {
++		JsonArray* array = json_node_get_array(node);
++		for(guint i = 0; i < json_array_get_length(array); ++i) {
++			if(apps_context_find_layer_geometry(json_array_get_element(array, i), pid, rect))
++				return TRUE;
++		}
++	}
++	return FALSE;
++}
++
++static gboolean apps_context_get_wofi_layer_geometry(GdkRectangle* rect) {
++	gchar* argv[] = {"hyprctl", "layers", "-j", NULL};
++	gchar* output = NULL;
++	gint status = -1;
++	if(!g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL,
++			&output, NULL, &status, NULL) || !WIFEXITED(status) || WEXITSTATUS(status) != 0
++			|| output == NULL) {
++		g_free(output);
++		return FALSE;
++	}
++	JsonParser* parser = json_parser_new();
++	GError* error = NULL;
++	gboolean parsed = json_parser_load_from_data(parser, output, -1, &error);
++	gboolean found = parsed && apps_context_find_layer_geometry(
++		json_parser_get_root(parser), getpid(), rect);
++	g_clear_error(&error);
++	g_object_unref(parser);
++	g_free(output);
++	return found;
++}
++
++static void apps_context_set_keyboard_interactivity(gboolean enabled) {
++	if(wlr_surface == NULL || wl_surface == NULL) {
++		return;
++	}
++	zwlr_layer_surface_v1_set_keyboard_interactivity(wlr_surface, enabled);
++	wl_surface_commit(wl_surface);
++	if(wl != NULL) {
++		wl_display_roundtrip(wl);
++	}
++}
++
++static gboolean apps_context_button_press(GtkWidget* widget, GdkEventButton* event, gpointer data) {
++	(void) data;
++	if(!apps_grid_enabled() || event->type != GDK_BUTTON_PRESS || event->button != 3) {
++		return FALSE;
++	}
++	GtkFlowBox* flow_box = GTK_FLOW_BOX(widget);
++	gint pointer_x = 0, pointer_y = 0;
++	gtk_widget_get_pointer(widget, &pointer_x, &pointer_y);
++	GtkFlowBoxChild* child = gtk_flow_box_get_child_at_pos(flow_box, pointer_x, pointer_y);
++	if(child == NULL || !apps_grid_kind_is_app(apps_grid_kind_for_child(child))) {
++		return TRUE;
++	}
++	GtkWidget* app_box = gtk_bin_get_child(GTK_BIN(child));
++	if(app_box == NULL || !WOFI_IS_PROPERTY_BOX(app_box)) {
++		return TRUE;
++	}
++	const char* mode_property = wofi_property_box_get_property(WOFI_PROPERTY_BOX(app_box), "mode");
++	const char* action_property = wofi_property_box_get_property(WOFI_PROPERTY_BOX(app_box), "action");
++	if(mode_property == NULL || action_property == NULL) {
++		return TRUE;
++	}
++	gchar* selected_mode = g_strdup(mode_property);
++	gchar* selected_action = g_strdup(action_property);
++
++	/* GDK's Wayland x_root and surface origin are local here; Hyprland gives global coords. */
++	gint window_x = 0, window_y = 0, origin_x = 0, origin_y = 0;
++	gtk_widget_translate_coordinates(widget, window, pointer_x, pointer_y, &window_x, &window_y);
++	GdkWindow* gdk_window = gtk_widget_get_window(window);
++	if(gdk_window != NULL) {
++		gdk_window_get_origin(gdk_window, &origin_x, &origin_y);
++	}
++	gint root_x = origin_x + window_x;
++	gint root_y = origin_y + window_y;
++	apps_context_get_cursor_root(&root_x, &root_y);
++	gchar x_arg[32], y_arg[32];
++	g_snprintf(x_arg, sizeof(x_arg), "%d", root_x);
++	g_snprintf(y_arg, sizeof(y_arg), "%d", root_y);
++	GdkRectangle wofi_geometry = {0};
++	if(!apps_context_get_wofi_layer_geometry(&wofi_geometry)) {
++		/* Safe fallback: treat the whole monitor as Wofi, never close it due to
++		 * a click that might have landed inside the surface. */
++		GdkDisplay* display = gdk_display_get_default();
++		GdkMonitor* monitor = gdk_display_get_monitor_at_point(display, root_x, root_y);
++		if(monitor != NULL)
++			gdk_monitor_get_geometry(monitor, &wofi_geometry);
++	}
++	gint wofi_x = wofi_geometry.x, wofi_y = wofi_geometry.y;
++	gint wofi_w = wofi_geometry.width, wofi_h = wofi_geometry.height;
++	gchar wofi_x_arg[32], wofi_y_arg[32], wofi_w_arg[32], wofi_h_arg[32];
++	g_snprintf(wofi_x_arg, sizeof(wofi_x_arg), "%d", wofi_x);
++	g_snprintf(wofi_y_arg, sizeof(wofi_y_arg), "%d", wofi_y);
++	g_snprintf(wofi_w_arg, sizeof(wofi_w_arg), "%d", wofi_w);
++	g_snprintf(wofi_h_arg, sizeof(wofi_h_arg), "%d", wofi_h);
++
++	clear_grid_hover();
++	/* Flush the hide before blocking this GTK loop in g_spawn_sync(). */
++	gdk_display_sync(gdk_display_get_default());
++	apps_context_menu_active = TRUE;
++	gchar* state_path = apps_context_runtime_path("state");
++	gchar* dismissed_path = apps_context_runtime_path("dismissed");
++	unlink(dismissed_path);
++	apps_context_write_opening_state(state_path);
++	apps_context_set_keyboard_interactivity(FALSE);
++
++	gchar* helper = apps_context_helper_path();
++	const char* uninstallable = wofi_property_box_get_property(
++		WOFI_PROPERTY_BOX(app_box), "uninstallable");
++	gboolean allow_uninstall = g_strcmp0(uninstallable, "true") == 0;
++	gchar* helper_argv[] = {helper, "--x", x_arg, "--y", y_arg,
++		"--wofi-x", wofi_x_arg, "--wofi-y", wofi_y_arg,
++		"--wofi-w", wofi_w_arg, "--wofi-h", wofi_h_arg,
++		allow_uninstall ? "--allow-uninstall" : "--disable-uninstall", NULL};
++	gchar* helper_output = NULL;
++	GError* error = NULL;
++	gint helper_status = -1;
++	gboolean spawned = g_spawn_sync(NULL, helper_argv, NULL, G_SPAWN_DEFAULT,
++			NULL, NULL, &helper_output, NULL, &helper_status, &error);
++	if(!spawned && error != NULL) {
++		fprintf(stderr, "Could not open Wofi Apps context menu: %s\n", error->message);
++		g_clear_error(&error);
++	}
++	if(g_file_test(state_path, G_FILE_TEST_EXISTS)) {
++		unlink(state_path);
++	}
++	if(!g_file_test(dismissed_path, G_FILE_TEST_EXISTS)) {
++		apps_context_write_dismissed(dismissed_path);
++	}
++	apps_context_menu_active = FALSE;
++
++	if(spawned && WIFEXITED(helper_status) && WEXITSTATUS(helper_status) == 0
++			&& helper_output != NULL) {
++		g_strstrip(helper_output);
++		if(strcmp(helper_output, "open") == 0) {
++			g_free(helper_output);
++			g_free(helper);
++			g_free(state_path);
++			g_free(dismissed_path);
++			execute_action(selected_mode, selected_action);
++		} else if(strcmp(helper_output, "add") == 0) {
++			printf(APPS_GRID_ADD_SENTINEL "%s\n", selected_action);
++			fflush(stdout);
++			g_free(helper_output);
++			g_free(helper);
++			g_free(state_path);
++			g_free(dismissed_path);
++			wofi_exit(EXIT_SUCCESS);
++		} else if(strcmp(helper_output, "uninstall") == 0) {
++			if(!allow_uninstall) {
++				g_free(helper_output);
++				g_free(helper);
++				g_free(state_path);
++				g_free(dismissed_path);
++				g_free(selected_mode);
++				g_free(selected_action);
++				return TRUE;
++			}
++			printf(APPS_GRID_UNINSTALL_SENTINEL "%s\n", selected_action);
++			fflush(stdout);
++			g_free(helper_output);
++			g_free(helper);
++			g_free(state_path);
++			g_free(dismissed_path);
++			wofi_exit(EXIT_SUCCESS);
++		} else if(strcmp(helper_output, "dismiss-all") == 0) {
++			g_free(helper_output);
++			g_free(helper);
++			g_free(state_path);
++			g_free(dismissed_path);
++			g_free(selected_mode);
++			g_free(selected_action);
++			wofi_exit(EXIT_SUCCESS);
++		}
++	}
++
++	apps_context_set_keyboard_interactivity(TRUE);
++	g_free(helper_output);
++	g_free(helper);
++	g_free(state_path);
++	g_free(dismissed_path);
++	g_free(selected_mode);
++	g_free(selected_action);
++	return TRUE;
++}
++
+ static gboolean _insert_widget(gpointer data) {
+ 	struct mode* mode = data;
+ 	struct widget* node;
+@@ -714,19 +1486,61 @@
+ 	}
+ 
+ 	gtk_widget_set_halign(parent, content_halign);
++	if(apps_grid_enabled()) {
++		gtk_widget_set_valign(parent, GTK_ALIGN_START);
++		gtk_widget_set_vexpand(parent, FALSE);
++	}
+ 	GtkWidget* child = gtk_flow_box_child_new();
+ 	gtk_widget_set_name(child, "entry");
+ 	g_signal_connect(child, "size-allocate", G_CALLBACK(widget_allocate), NULL);
++	if(apps_grid_enabled()) {
++		const char* grid_kind = WOFI_IS_PROPERTY_BOX(parent)
++			? wofi_property_box_get_property(WOFI_PROPERTY_BOX(parent), "grid-kind") : "app";
++		gint cell_height = APPS_GRID_CELL_HEIGHT;
++		if(grid_kind != NULL && strcmp(grid_kind, "recent-title") == 0) {
++			cell_height = APPS_GRID_RECENT_TITLE_HEIGHT;
++			gtk_style_context_add_class(gtk_widget_get_style_context(child), "apps-section-heading");
++		} else if(grid_kind != NULL && strcmp(grid_kind, "apps-title") == 0) {
++			cell_height = APPS_GRID_APPS_TITLE_HEIGHT;
++			gtk_style_context_add_class(gtk_widget_get_style_context(child), "apps-section-heading");
++		} else if(grid_kind != NULL && (strcmp(grid_kind, "header-pad") == 0
++				|| strcmp(grid_kind, "header-pad-apps") == 0
++				|| strcmp(grid_kind, "recent-pad") == 0)) {
++			gtk_style_context_add_class(gtk_widget_get_style_context(child), "apps-section-pad");
++			if(strcmp(grid_kind, "header-pad-apps") == 0) {
++				cell_height = APPS_GRID_APPS_TITLE_HEIGHT;
++			}
++			gtk_widget_set_can_focus(child, FALSE);
++		} else if(grid_kind != NULL && strcmp(grid_kind, "recent-item") == 0) {
++			gtk_style_context_add_class(gtk_widget_get_style_context(child), "apps-recent-item");
++		}
++		gtk_widget_set_size_request(child, APPS_GRID_CELL_WIDTH, cell_height);
++		gtk_widget_set_vexpand(child, FALSE);
++		gtk_widget_set_halign(child, GTK_ALIGN_START);
++		gtk_widget_set_valign(child, GTK_ALIGN_START);
++		if(grid_kind != NULL && (strcmp(grid_kind, "recent-title") == 0
++				|| strcmp(grid_kind, "apps-title") == 0)) {
++			gtk_widget_set_can_focus(child, FALSE);
++		}
++	}
+ 
+ 	gtk_container_add(GTK_CONTAINER(child), parent);
+ 	gtk_widget_show_all(child);
+-	gtk_container_add(GTK_CONTAINER(inner_box), child);
++	GtkWidget* target_box = inner_box;
++	if(apps_grid_enabled() && WOFI_IS_PROPERTY_BOX(parent)
++			&& g_strcmp0(wofi_property_box_get_property(WOFI_PROPERTY_BOX(parent), "grid-kind"), "recent-item") == 0) {
++		target_box = recent_box;
++	}
++	gtk_container_add(GTK_CONTAINER(target_box), child);
+ 	++line_count;
+ 
+ 	if(!user_moved) {
+-		GtkFlowBoxChild* child = gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(inner_box), 0);
+-		gtk_flow_box_select_child(GTK_FLOW_BOX(inner_box), child);
+-		gtk_widget_grab_focus(GTK_WIDGET(child));
++		GtkWidget* first_box = apps_grid_enabled() && apps_grid_has_recent ? recent_box : inner_box;
++		GtkFlowBoxChild* child = gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(first_box), 0);
++		if(child != NULL) {
++			gtk_flow_box_select_child(GTK_FLOW_BOX(first_box), child);
++			gtk_widget_grab_focus(GTK_WIDGET(child));
++		}
+ 	}
+ 
+ 	if(GTK_IS_EXPANDER(parent)) {
+@@ -1057,6 +1871,14 @@
+ 		flag_box(GTK_BOX(previous_selection), GTK_STATE_FLAG_NORMAL);
+ 	}
+ 	GList* selected_children = gtk_flow_box_get_selected_children(flow_box);
++	if(selected_children == NULL) {
++		return;
++	}
++	if(apps_grid_enabled() && !apps_grid_kind_is_app(apps_grid_kind_for_child(
++			GTK_FLOW_BOX_CHILD(selected_children->data)))) {
++		g_list_free(selected_children);
++		return;
++	}
+ 	GtkWidget* box = gtk_bin_get_child(GTK_BIN(selected_children->data));
+ 	g_list_free(selected_children);
+ 	if(GTK_IS_EXPANDER(box)) {
+@@ -1069,8 +1891,20 @@
+ 
+ static void activate_search(GtkEntry* entry, gpointer data) {
+ 	(void) data;
+-	GtkFlowBoxChild* child = gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(inner_box), 0);
+-	gboolean is_visible = gtk_widget_get_visible(GTK_WIDGET(child));
++	GtkFlowBoxChild* child = NULL;
++	if(apps_grid_enabled()) {
++		GList* selected = gtk_flow_box_get_selected_children(GTK_FLOW_BOX(inner_box));
++		if(selected != NULL) {
++			child = GTK_FLOW_BOX_CHILD(selected->data);
++			g_list_free(selected);
++		}
++		if(child == NULL || !apps_grid_kind_is_app(apps_grid_kind_for_child(child))) {
++			child = first_selectable_child();
++		}
++	} else {
++		child = gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(inner_box), 0);
++	}
++	gboolean is_visible = child != NULL && gtk_widget_get_visible(GTK_WIDGET(child));
+ 	if(mode != NULL && (exec_search || child == NULL || !is_visible)) {
+ 		execute_action(mode, gtk_entry_get_text(entry));
+ 	} else if(child != NULL) {
+@@ -1117,7 +1951,22 @@
+ 
+ static gboolean do_filter(GtkFlowBoxChild* row, gpointer data) {
+ 	(void) data;
+-	gboolean ret = filter_proxy(row);
++	gboolean ret;
++	if(apps_grid_enabled()) {
++		const char* kind = apps_grid_kind_for_child(row);
++		gboolean searching = filter != NULL && filter[0] != '\0';
++		if(kind != NULL && (g_str_has_prefix(kind, "header-")
++				|| strcmp(kind, "recent-title") == 0 || strcmp(kind, "apps-title") == 0
++				|| strcmp(kind, "recent-pad") == 0)) {
++			ret = !searching;
++		} else if(kind != NULL && strcmp(kind, "recent-item") == 0) {
++			ret = !searching && filter_proxy(row);
++		} else {
++			ret = filter_proxy(row);
++		}
++	} else {
++		ret = filter_proxy(row);
++	}
+ 
+ 	do_resize_surface_after_filter(row, ret);
+ 
+@@ -1167,9 +2016,88 @@
+ }
+ 
+ static void select_idx(gint idx) {
+-	GtkFlowBoxChild* child = gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(inner_box), idx);
++	GtkFlowBoxChild* child = selectable_child_at(idx);
++	if(child == NULL) {
++		return;
++	}
+ 	gtk_widget_grab_focus(GTK_WIDGET(child));
+-	gtk_flow_box_select_child(GTK_FLOW_BOX(inner_box), GTK_FLOW_BOX_CHILD(child));
++	gtk_flow_box_select_child(GTK_FLOW_BOX(gtk_widget_get_parent(GTK_WIDGET(child))), child);
++}
++
++static gint grid_max_valid_scroll(GtkAdjustment* adjustment) {
++	gdouble maximum = gtk_adjustment_get_upper(adjustment)
++		- gtk_adjustment_get_page_size(adjustment);
++	return maximum <= 0 ? 0 : (gint)(maximum / APPS_GRID_CELL_HEIGHT) * APPS_GRID_CELL_HEIGHT;
++}
++
++static gint grid_snap_scroll_value(GtkAdjustment* adjustment, gdouble value) {
++	gint maximum = grid_max_valid_scroll(adjustment);
++	if(value <= 0 || maximum == 0) {
++		return 0;
++	}
++	gint snapped = (gint)((value + APPS_GRID_CELL_HEIGHT / 2.0)
++		/ APPS_GRID_CELL_HEIGHT) * APPS_GRID_CELL_HEIGHT;
++	return CLAMP(snapped, 0, maximum);
++}
++
++static void grid_adjustment_changed(GtkAdjustment* adjustment, gpointer data) {
++	(void)data;
++	if(!apps_grid_enabled() || grid_adjustment_changing) {
++		return;
++	}
++	gint snapped = grid_snap_scroll_value(adjustment, gtk_adjustment_get_value(adjustment));
++	if(fabs(gtk_adjustment_get_value(adjustment) - snapped) > 0.5) {
++		grid_adjustment_changing = TRUE;
++		gtk_adjustment_set_value(adjustment, snapped);
++		grid_adjustment_changing = FALSE;
++	}
++}
++
++static void grid_scroll_steps(gint direction, guint steps) {
++	GtkAdjustment* adjustment = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
++	gint value = grid_snap_scroll_value(adjustment, gtk_adjustment_get_value(adjustment));
++	for(guint i = 0; i < steps; ++i) {
++		if(direction > 0) {
++			value += APPS_GRID_CELL_HEIGHT;
++		} else {
++			value = MAX(0, value - APPS_GRID_CELL_HEIGHT);
++		}
++		value = MIN(value, grid_max_valid_scroll(adjustment));
++	}
++	grid_adjustment_changing = TRUE;
++	gtk_adjustment_set_value(adjustment, value);
++	grid_adjustment_changing = FALSE;
++	user_moved = TRUE;
++}
++
++static gboolean grid_scroll_event(GtkWidget* widget, GdkEventScroll* event, gpointer data) {
++	(void)widget;
++	(void)data;
++	if(!apps_grid_enabled()) {
++		return FALSE;
++	}
++	gint direction = 0;
++	if(event->direction == GDK_SCROLL_UP) {
++		direction = -1;
++	} else if(event->direction == GDK_SCROLL_DOWN) {
++		direction = 1;
++	} else if(event->direction == GDK_SCROLL_SMOOTH) {
++		gdouble delta_x = 0, delta_y = 0;
++		if(gdk_event_get_scroll_deltas((GdkEvent*)event, &delta_x, &delta_y)) {
++			(void)delta_x;
++			grid_smooth_scroll += delta_y;
++			if(fabs(grid_smooth_scroll) < 0.5) {
++				return TRUE;
++			}
++			direction = grid_smooth_scroll > 0 ? 1 : -1;
++			grid_smooth_scroll = 0;
++		}
++	}
++	if(direction != 0) {
++		grid_scroll_steps(direction, 1);
++		return TRUE;
++	}
++	return FALSE;
+ }
+ 
+ static GdkModifierType get_mask_from_keystate(guint state) {
+@@ -1220,7 +2148,7 @@
+ 	user_moved = true;
+ 	if(outer_orientation == GTK_ORIENTATION_VERTICAL) {
+ 		if(gtk_widget_has_focus(entry) || gtk_widget_has_focus(scroll)) {
+-			select_idx(1);
++			select_idx(apps_grid_enabled() ? 0 : 1);
+ 			return;
+ 		}
+ 	}
+@@ -1246,7 +2174,7 @@
+ static void move_forward(void) {
+ 	user_moved = true;
+ 	if(gtk_widget_has_focus(entry) || gtk_widget_has_focus(scroll)) {
+-		select_idx(1);
++		select_idx(apps_grid_enabled() ? 0 : 1);
+ 		return;
+ 	}
+ 
+@@ -1267,6 +2195,10 @@
+ }
+ 
+ static void move_pgup(void) {
++	if(apps_grid_enabled()) {
++		grid_scroll_steps(-1, APPS_GRID_VISIBLE_ROWS);
++		return;
++	}
+ 	uint64_t lines = height / max_height;
+ 	for(size_t count = 0; count < lines; ++count) {
+ 		move_up();
+@@ -1274,6 +2206,10 @@
+ }
+ 
+ static void move_pgdn(void) {
++	if(apps_grid_enabled()) {
++		grid_scroll_steps(1, APPS_GRID_VISIBLE_ROWS);
++		return;
++	}
+ 	uint64_t lines = height / max_height;
+ 	for(size_t count = 0; count < lines; ++count) {
+ 		move_down();
+@@ -1870,6 +2806,10 @@
+ 	pre_display_cmd = map_get(config, "pre_display_cmd");
+ 	pre_display_exec = strcmp(config_get(config, "pre_display_exec", "false"), "true") == 0;
+ 	single_click = strcmp(config_get(config, "single_click", "false"), "true") == 0;
++	if(apps_grid_enabled()) {
++		/* The grid uses the clicked card directly; hovering only highlights it. */
++		single_click = true;
++	}
+ 	stylesheet = config_get(config, "style", NULL);
+ 
+ 	keys = map_init_void();
+@@ -1963,10 +2903,29 @@
+ 	if(lines > 0) {
+ 		height = 1;
+ 	}
++	if(apps_grid_enabled()) {
++		width = APPS_GRID_WINDOW_WIDTH;
++		height = APPS_GRID_WINDOW_REQUEST_HEIGHT;
++	}
+ 
+ 	window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+ 	gtk_widget_realize(window);
+ 	gtk_widget_set_name(window, "window");
++	if(apps_grid_enabled()) {
++		GdkGeometry fixed_geometry = {
++			.min_width = APPS_GRID_WINDOW_WIDTH,
++			.max_width = APPS_GRID_WINDOW_WIDTH,
++			.min_height = APPS_GRID_WINDOW_REQUEST_HEIGHT,
++			.max_height = APPS_GRID_WINDOW_REQUEST_HEIGHT,
++		};
++		gtk_widget_set_size_request(window, APPS_GRID_WINDOW_WIDTH, APPS_GRID_WINDOW_REQUEST_HEIGHT);
++		gtk_window_set_geometry_hints(GTK_WINDOW(window), window, &fixed_geometry,
++				GDK_HINT_MIN_SIZE | GDK_HINT_MAX_SIZE);
++		gtk_widget_set_hexpand(window, TRUE);
++		gtk_widget_set_vexpand(window, TRUE);
++		gtk_widget_set_halign(window, GTK_ALIGN_FILL);
++		gtk_widget_set_valign(window, GTK_ALIGN_FILL);
++	}
+ 	gtk_window_set_default_size(GTK_WINDOW(window), width, height);
+ 	gtk_window_resize(GTK_WINDOW(window), width, height);
+ 	gtk_window_set_resizable(GTK_WINDOW(window), FALSE);
+@@ -2062,7 +3021,41 @@
+ 
+ 	outer_box = gtk_box_new(outer_orientation, 0);
+ 	gtk_widget_set_name(outer_box, "outer-box");
+-	gtk_container_add(GTK_CONTAINER(window), outer_box);
++	if(apps_grid_enabled()) {
++		gtk_widget_set_hexpand(outer_box, TRUE);
++		gtk_widget_set_vexpand(outer_box, TRUE);
++		gtk_widget_set_halign(outer_box, GTK_ALIGN_FILL);
++		gtk_widget_set_valign(outer_box, GTK_ALIGN_FILL);
++	}
++
++	GtkWidget* apps_overlay = NULL;
++	if(apps_grid_enabled()) {
++		apps_overlay = gtk_overlay_new();
++		gtk_widget_set_name(apps_overlay, "apps-overlay");
++		/* The toplevel includes the 3px CSS window inset on each side. */
++		gtk_widget_set_size_request(apps_overlay, APPS_GRID_WINDOW_WIDTH - 6, APPS_GRID_WINDOW_HEIGHT - 6);
++		gtk_widget_set_hexpand(apps_overlay, TRUE);
++		gtk_widget_set_vexpand(apps_overlay, TRUE);
++		gtk_widget_set_halign(apps_overlay, GTK_ALIGN_FILL);
++		gtk_widget_set_valign(apps_overlay, GTK_ALIGN_FILL);
++		gtk_container_add(GTK_CONTAINER(window), apps_overlay);
++		gtk_container_add(GTK_CONTAINER(apps_overlay), outer_box);
++
++		grid_tooltip = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
++		gtk_widget_set_name(grid_tooltip, "apps-tooltip");
++		gtk_widget_set_halign(grid_tooltip, GTK_ALIGN_START);
++		gtk_widget_set_valign(grid_tooltip, GTK_ALIGN_START);
++		gtk_widget_set_no_show_all(grid_tooltip, TRUE);
++
++		grid_tooltip_label = gtk_label_new(NULL);
++		gtk_widget_set_name(grid_tooltip_label, "apps-tooltip-text");
++		gtk_label_set_xalign(GTK_LABEL(grid_tooltip_label), 0);
++		gtk_container_add(GTK_CONTAINER(grid_tooltip), grid_tooltip_label);
++		gtk_overlay_add_overlay(GTK_OVERLAY(apps_overlay), grid_tooltip);
++		gtk_overlay_set_overlay_pass_through(GTK_OVERLAY(apps_overlay), grid_tooltip, TRUE);
++	} else {
++		gtk_container_add(GTK_CONTAINER(window), outer_box);
++	}
+ 
+ 	bool use_search_box = strcmp(config_get(config, "use_search_box", "true"), "true") == 0;
+ 	if(use_search_box) {
+@@ -2076,6 +3069,30 @@
+ 	gtk_widget_set_name(entry, "input");
+ 	gtk_entry_set_placeholder_text(GTK_ENTRY(entry), prompt);
+ 	gtk_container_add(GTK_CONTAINER(outer_box), entry);
++	if(apps_grid_enabled()) {
++		recent_title = gtk_label_new("Recientes");
++		gtk_widget_set_name(recent_title, "apps-section-heading");
++		gtk_label_set_xalign(GTK_LABEL(recent_title), 0);
++		gtk_widget_set_size_request(recent_title, -1, APPS_GRID_RECENT_TITLE_HEIGHT);
++		gtk_widget_set_valign(recent_title, GTK_ALIGN_START);
++		/* Added to the shared scroll content below, after it is created. */
++
++		recent_box = gtk_flow_box_new();
++		gtk_widget_set_name(recent_box, "recent-box");
++		gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(recent_box), TRUE);
++		gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(recent_box), GTK_SELECTION_BROWSE);
++		gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(recent_box), columns);
++		gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(recent_box), columns);
++		gtk_orientable_set_orientation(GTK_ORIENTABLE(recent_box), GTK_ORIENTATION_HORIZONTAL);
++		gtk_widget_set_size_request(recent_box, -1, APPS_GRID_CELL_HEIGHT);
++		gtk_widget_set_valign(recent_box, GTK_ALIGN_START);
++
++		apps_title = gtk_label_new("Apps");
++		gtk_widget_set_name(apps_title, "apps-section-heading");
++		gtk_label_set_xalign(GTK_LABEL(apps_title), 0);
++		gtk_widget_set_size_request(apps_title, -1, APPS_GRID_APPS_TITLE_HEIGHT);
++		gtk_widget_set_valign(apps_title, GTK_ALIGN_START);
++	}
+ 
+ 	if(search != NULL) {
+ 		gtk_entry_set_text(GTK_ENTRY(entry), search);
+@@ -2088,23 +3105,52 @@
+ 
+ 	scroll = gtk_scrolled_window_new(NULL, NULL);
+ 	gtk_widget_set_name(scroll, "scroll");
++	if(apps_grid_enabled()) {
++		gtk_widget_set_hexpand(scroll, TRUE);
++		gtk_widget_set_size_request(scroll, -1, APPS_GRID_WINDOW_HEIGHT - APPS_GRID_SEARCH_AND_FRAME_HEIGHT);
++		gtk_widget_set_vexpand(scroll, TRUE);
++		gtk_widget_set_halign(scroll, GTK_ALIGN_FILL);
++		gtk_widget_set_valign(scroll, GTK_ALIGN_START);
++	}
+ 	gtk_container_add(GTK_CONTAINER(outer_box), scroll);
+ 	if(hide_scroll) {
+ 		gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_EXTERNAL, GTK_POLICY_EXTERNAL);
+ 	}
+ 
+ 	inner_box = gtk_flow_box_new();
++	if(apps_grid_enabled()) {
++		gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(inner_box), FALSE);
++		gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(inner_box), columns);
++	}
+ 	gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(inner_box), GTK_SELECTION_BROWSE);
+ 	gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(inner_box), columns);
+-	gtk_orientable_set_orientation(GTK_ORIENTABLE(inner_box), orientation);
++	gtk_orientable_set_orientation(GTK_ORIENTABLE(inner_box),
++			apps_grid_enabled() ? GTK_ORIENTATION_HORIZONTAL : orientation);
+ 	gtk_widget_set_halign(inner_box, halign);
+ 	gtk_widget_set_valign(inner_box, valign);
++	if(apps_grid_enabled()) {
++		gtk_widget_set_hexpand(inner_box, TRUE);
++		gtk_widget_set_vexpand(inner_box, FALSE);
++		gtk_widget_set_halign(inner_box, GTK_ALIGN_FILL);
++		gtk_widget_set_valign(inner_box, GTK_ALIGN_START);
++	}
+ 
+ 	gtk_widget_set_name(inner_box, "inner-box");
+ 	gtk_flow_box_set_activate_on_single_click(GTK_FLOW_BOX(inner_box), single_click);
+ 
+ 	GtkWidget* wrapper_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+-	gtk_box_set_homogeneous(GTK_BOX(wrapper_box), TRUE);
++	gtk_box_set_homogeneous(GTK_BOX(wrapper_box), FALSE);
++	if(apps_grid_enabled()) {
++		gtk_widget_set_hexpand(wrapper_box, TRUE);
++		gtk_widget_set_vexpand(wrapper_box, TRUE);
++		gtk_widget_set_halign(wrapper_box, GTK_ALIGN_FILL);
++		gtk_widget_set_valign(wrapper_box, GTK_ALIGN_FILL);
++	}
++	if(apps_grid_enabled()) {
++		gtk_container_add(GTK_CONTAINER(wrapper_box), recent_title);
++		gtk_container_add(GTK_CONTAINER(wrapper_box), recent_box);
++		gtk_container_add(GTK_CONTAINER(wrapper_box), apps_title);
++	}
+ 	gtk_container_add(GTK_CONTAINER(wrapper_box), inner_box);
+ 	gtk_container_add(GTK_CONTAINER(scroll), wrapper_box);
+ 
+@@ -2113,6 +3159,31 @@
+ 
+ 	g_signal_connect(inner_box, "child-activated", G_CALLBACK(activate_item), NULL);
+ 	g_signal_connect(inner_box, "selected-children-changed", G_CALLBACK(select_item), NULL);
++	if(apps_grid_enabled()) {
++		gtk_flow_box_set_activate_on_single_click(GTK_FLOW_BOX(recent_box), single_click);
++		g_signal_connect(recent_box, "child-activated", G_CALLBACK(activate_item), NULL);
++		g_signal_connect(recent_box, "selected-children-changed", G_CALLBACK(select_item), NULL);
++		gtk_widget_add_events(inner_box, GDK_BUTTON_PRESS_MASK);
++		gtk_widget_add_events(recent_box, GDK_BUTTON_PRESS_MASK);
++		g_signal_connect(inner_box, "button-press-event", G_CALLBACK(apps_context_button_press), NULL);
++		g_signal_connect(recent_box, "button-press-event", G_CALLBACK(apps_context_button_press), NULL);
++		gtk_widget_add_events(inner_box, GDK_POINTER_MOTION_MASK | GDK_LEAVE_NOTIFY_MASK);
++		gtk_widget_add_events(recent_box, GDK_POINTER_MOTION_MASK | GDK_LEAVE_NOTIFY_MASK);
++		gtk_widget_add_events(scroll, GDK_SCROLL_MASK);
++		GtkAdjustment* adjustment = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
++		g_signal_connect(adjustment, "value-changed", G_CALLBACK(grid_adjustment_changed), NULL);
++		g_signal_connect(scroll, "scroll-event", G_CALLBACK(grid_scroll_event), NULL);
++		g_signal_connect(inner_box, "motion-notify-event", G_CALLBACK(grid_motion), NULL);
++		g_signal_connect(inner_box, "leave-notify-event", G_CALLBACK(grid_leave), NULL);
++		g_signal_connect(recent_box, "motion-notify-event", G_CALLBACK(recent_grid_motion), NULL);
++		g_signal_connect(recent_box, "leave-notify-event", G_CALLBACK(grid_leave), NULL);
++		gtk_widget_add_events(window, GDK_POINTER_MOTION_MASK | GDK_LEAVE_NOTIFY_MASK);
++		g_signal_connect(window, "motion-notify-event", G_CALLBACK(grid_motion), NULL);
++		g_signal_connect(window, "leave-notify-event", G_CALLBACK(grid_leave), NULL);
++		/* Run before the regular key handler so keyboard navigation is visible. */
++		g_signal_connect(window, "key-press-event", G_CALLBACK(grid_key_press), NULL);
++		g_timeout_add(100, grid_poll, NULL);
++	}
+ 	g_signal_connect(entry, "activate", G_CALLBACK(activate_search), NULL);
+ 	g_signal_connect(window, "key-press-event", G_CALLBACK(key_press), NULL);
+ 	g_signal_connect(window, "focus-in-event", G_CALLBACK(focus), NULL);

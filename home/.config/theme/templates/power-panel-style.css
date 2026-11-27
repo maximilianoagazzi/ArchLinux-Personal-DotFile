@@ -1,0 +1,76 @@
+/*
+ * Waybar power panel: colors match ~/.config/waybar/mocha.css.
+ *
+ * Los tamaños de este archivo son el fallback de escala 1.0. Las medidas
+ * finales de botones, íconos, borde y radios se generan en power-panel.c
+ * desde PANEL_SCALE y sobrescriben estas reglas con prioridad mayor.
+ */
+
+window#power-panel-window {
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+}
+
+#power-panel-surface {
+    background-color: {{rgba0f:power_panel.background,power_panel.alpha,color.base,ui.alpha_window}}; /* crust, like Waybar */
+    border: 0.5px solid {{rgba0f:power_panel.border,power_panel.border_alpha,color.surface1,ui.alpha_border}}; /* surface1 */
+    border-radius: {{fallback:power_panel.radius_px,ui.radius_panel_px}}px; /* fallback de escala 1.0 */
+    box-shadow: none;
+}
+
+#power-panel-content {
+    padding: 0;
+}
+
+button.power-action {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    border-image: none;
+    border-radius: 6px; /* fallback de escala 1.0 */
+    padding: 0;
+    min-width: 20px;
+    min-height: 14px;
+    color: {{fallback:power_panel.text,color.text}}; /* text */
+    box-shadow: none;
+    outline-style: none;
+}
+
+button.power-action:hover {
+    background-color: {{rgba0f:power_panel.hover,power_panel.hover_alpha,color.surface1,ui.alpha_hover}}; /* surface1 */
+}
+
+button.power-action:active {
+    background-color: {{rgba0f:power_panel.active,power_panel.active_alpha,color.surface2,ui.alpha_border}}; /* surface2 */
+}
+
+button.power-action:focus {
+    outline-style: none;
+    box-shadow: none;
+}
+
+.power-icon {
+    font-family: "Font Awesome 7 Free Solid";
+    font-size: 9px;
+    padding: 0;
+}
+
+tooltip {
+    background-color: {{rgba0f:power_panel.background,power_panel.alpha,color.base,ui.alpha_window}};
+    border: 1px solid {{rgba0f:power_panel.border,power_panel.border_alpha,color.surface1,ui.alpha_border}};
+    border-radius: {{fallback:power_panel.tooltip_radius_px,ui.radius_control_px}}px;
+    padding: 4px 8px;
+    box-shadow: none;
+}
+
+tooltip label {
+    color: {{fallback:power_panel.text,color.text}};
+    font-family: "{{fallback:power_panel.font,ui.font}}", "FreeSans", sans-serif;
+    font-size: 12px;
+}
+
+#poweroff .power-icon { color: {{power-panel-icon:icon_poweroff}}; } /* red */
+#reboot .power-icon   { color: {{power-panel-icon:icon_reboot}}; } /* peach */
+#sleep .power-icon    { color: {{power-panel-icon:icon_sleep}}; } /* blue */
+#logout .power-icon   { color: {{power-panel-icon:icon_logout}}; } /* lavender */

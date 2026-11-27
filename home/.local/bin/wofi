@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# The app-grid opener owns the lock from before menu construction begins.
+if [[ ${WOFI_APPS_LOCK_HELD:-0} == 1 ]]; then
+  apps_wofi="/usr/lib/wofi-apps/wofi"
+  if [[ -x "$apps_wofi" ]]; then
+    exec env WOFI_APPS_GRID=1 "$apps_wofi" "$@"
+  fi
+  exec /usr/bin/wofi "$@"
+fi
+
+exec "$HOME/.local/bin/wofi-locked" "$@"

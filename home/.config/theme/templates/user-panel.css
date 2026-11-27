@@ -1,0 +1,288 @@
+/*
+ * Waybar user panel palette.  Matches ~/.config/waybar/mocha.css and the
+ * apps menu.
+ */
+
+@define-color text {{color.text}};
+@define-color subtext {{color.subtext}};
+@define-color subtext0 {{color.subtext}};
+@define-color lavender {{color.accent}};
+@define-color sapphire {{derived.accent.apps_sapphire}};
+@define-color blue {{ui.colors.blue}};
+@define-color green {{semantic.success}};
+@define-color peach {{derived.accent.user_panel_warning}};
+@define-color red {{semantic.danger}};
+@define-color surface0 {{color.surface0}};
+@define-color surface1 {{color.surface1}};
+@define-color crust {{color.crust}};
+
+* {
+    font-family: "Adwaita Sans", "Noto Sans", sans-serif;
+}
+
+window#user-panel-window {
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+}
+
+/*
+ * Transparent outer container.  The surface below owns the rounded background;
+ * there is no painted border overlay, so pointer events reach the buttons.
+ */
+#user-panel-border {
+    padding: 0;
+    border-radius: 17px;
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+}
+
+#user-panel-surface {
+    border: none;
+    border-radius: 16px;
+    background-color: {{rgba-css:color.base,ui.alpha_window}};
+    background-image: none;
+    box-shadow: none;
+}
+
+#user-panel-content {
+    padding: 15px 16px 14px;
+}
+
+#user-panel-name {
+    color: @text;
+    font-size: 17px;
+    font-weight: bold;
+}
+
+/*
+ * El aro del avatar se dibuja con Cairo. user-panel.c consulta este color con
+ * GtkStyleContext y conserva el alpha 0.55 y la geometría actuales. Si la regla
+ * no existe, usa el fallback lavanda @ 0.55.
+ */
+#user-panel-avatar {
+    border-color: @lavender;
+}
+
+#user-panel-actions {
+    padding: 0;
+}
+
+button.panel-action {
+    min-width: 42px;
+    min-height: 40px;
+    padding: 0;
+    border: 1px solid {{rgba-css:color.surface1,user_panel.border_alpha}};
+    border-radius: 11px;
+    /* 0.62 over the 0.91 panel surface = 0.966 effective, the same as the
+       Apps menu cards (0.62 over 0.91). */
+    background-color: {{rgba-css:color.surface0,ui.alpha_hover}};
+    background-image: none;
+    box-shadow: none;
+    outline-style: none;
+}
+
+button.panel-action:hover {
+    background-color: {{rgba-css:color.surface1,ui.alpha_hover}};
+    border-color: {{rgba-css:color.overlay2,user_panel.hover_border_alpha}};
+}
+
+button.panel-action:active,
+button.panel-action.active {
+    background-color: {{rgba-css:derived.accent.user_panel_active,user_panel.active_alpha}};
+    border-color: {{rgba-css:derived.accent.user_panel_active,user_panel.active_border_alpha}};
+}
+
+button.panel-action:focus {
+    outline-style: none;
+    box-shadow: none;
+}
+
+.panel-icon {
+    font-family: "Font Awesome 7 Free Solid";
+    font-size: 15px;
+    padding: 0;
+}
+
+#settings .panel-icon { color: @lavender; }
+#task-manager .panel-icon { color: @green; }
+#calendar .panel-icon { color: @peach; }
+
+#user-panel-separator {
+    min-height: 1px;
+    margin-top: 1px;
+    margin-bottom: 1px;
+    background-color: {{rgba-css:color.surface1,user_panel.separator_alpha}};
+    background-image: none;
+}
+
+#notifications-page,
+#calendar-page,
+#notifications-list,
+#notifications-scroller {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+}
+
+#notifications-title {
+    color: @text;
+    font-size: 12.5px;
+    font-weight: bold;
+}
+
+#notifications-clear {
+    min-height: 22px;
+    padding: 1px 6px;
+    border: none;
+    border-radius: 7px;
+    color: @subtext;
+    background-color: transparent;
+    background-image: none;
+    font-size: 11px;
+    box-shadow: none;
+    outline-style: none;
+}
+
+#notifications-clear:hover {
+    color: @text;
+    background-color: {{rgba-css:color.surface1,ui.alpha_hover}};
+}
+
+#notifications-clear:disabled {
+    color: {{rgba-css:color.subtext,user_panel.disabled_alpha}};
+}
+
+#notifications-scroller {
+    padding: 0;
+}
+
+#notification-card {
+    margin: 0 0 6px;
+    padding: 8px 10px 9px;
+    border: 1px solid {{rgba-css:color.surface1,user_panel.card_border_alpha}};
+    border-radius: 10px;
+    background-color: {{rgba-css:color.surface0,ui.alpha_hover}};
+    background-image: none;
+    box-shadow: none;
+}
+
+#notification-summary {
+    color: @text;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+#notification-app {
+    color: @sapphire;
+    font-size: 10.5px;
+}
+
+#notification-body {
+    color: @subtext;
+    font-size: 11.5px;
+}
+
+#notification-dismiss {
+    min-width: 20px;
+    min-height: 20px;
+    padding: 0;
+    border: none;
+    border-radius: 10px;
+    color: @subtext;
+    background-color: transparent;
+    background-image: none;
+    font-size: 15px;
+    box-shadow: none;
+    outline-style: none;
+}
+
+#notification-dismiss:hover {
+    color: @red;
+    background-color: {{rgba-css:color.surface1,ui.alpha_hover}};
+}
+
+#notifications-empty {
+    color: @subtext;
+    font-size: 12px;
+    font-style: italic;
+}
+
+#notifications-scroller scrollbar {
+    background-color: transparent;
+    border: none;
+}
+
+#notifications-scroller scrollbar slider {
+    min-width: 4px;
+    min-height: 24px;
+    border: none;
+    border-radius: 4px;
+    background-color: {{rgba-css:derived.accent.user_panel_active,user_panel.scrollbar_alpha}};
+}
+
+#notifications-scroller scrollbar slider:hover {
+    background-color: {{rgba-css:derived.accent.user_panel_active,user_panel.scrollbar_hover_alpha}};
+}
+
+#calendar-month {
+    color: @text;
+    font-size: 12.5px;
+    font-weight: bold;
+}
+
+button.calendar-nav {
+    min-width: 26px;
+    min-height: 26px;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    color: @subtext;
+    background-color: transparent;
+    background-image: none;
+    font-size: 21px;
+    box-shadow: none;
+    outline-style: none;
+}
+
+button.calendar-nav:hover {
+    color: @text;
+    background-color: {{rgba-css:color.surface1,ui.alpha_hover}};
+}
+
+.calendar-weekday {
+    color: @subtext;
+    font-size: 10px;
+    font-weight: bold;
+}
+
+.calendar-day {
+    color: @text;
+    font-size: 11px;
+    border-radius: 8px;
+}
+
+.calendar-outside {
+    color: transparent;
+}
+
+.calendar-today {
+    color: @crust;
+    background-color: @lavender;
+    font-weight: bold;
+}
+
+tooltip {
+    background-color: {{rgba-css:color.crust,0.98}};
+    border: 1px solid {{rgba-css:color.surface1,user_panel.tooltip_border_alpha}};
+    border-radius: 8px;
+    padding: 4px 8px;
+    box-shadow: none;
+}
+
+tooltip label {
+    color: @text;
+    font-family: "Adwaita Sans", "Noto Sans", sans-serif;
+    font-size: 12px;
+}

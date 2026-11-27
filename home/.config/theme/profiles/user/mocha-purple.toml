@@ -1,0 +1,335 @@
+# Perfil inicial: conserva las paletas distintas y reproduce la apariencia activa.
+[profile]
+name = "unified-global-inherited"
+
+# Canonical roles. Legacy component names are resolved through theme_schema.py;
+# compatibility values below preserve every current generated RGB/alpha.
+[color]
+base = "#1e1e2e"
+mantle = "#181825"
+crust = "#11111b"
+surface0 = "#313244"
+surface1 = "#45475a"
+surface2 = "#585b70"
+text = "#cdd6f4"
+subtext = "#a6adc8"
+subtext_strong = "#bac2de"
+muted = "#7f849c"
+overlay0 = "#6c7086"
+overlay2 = "#9399b2"
+accent = "#b4befe"
+accent_hover_anchor = "#313244"
+accent_selected_anchor = "#45475a"
+background_base_anchor = "#1e1e2e"
+background_mantle_anchor = "#181825"
+background_crust_anchor = "#11111b"
+background_surface0_anchor = "#313244"
+background_surface1_anchor = "#45475a"
+background_surface2_anchor = "#585b70"
+background_dialog_anchor = "#211e2a"
+background_dialog_surface_anchor = "#292a30"
+dialog_background = "#211e2a"
+dialog_text = "#e4e5e8"
+dialog_surface = "#292a30"
+dialog_accent_anchor = "#bea3d2"
+dialog_border_anchor = "#34353b"
+dialog_hover_anchor = "#34353b"
+
+[semantic]
+danger = "#f38ba8"
+warning = "#f9e2af"
+success = "#a6e3a1"
+dunst_critical = "#ff6666"
+critical_text = "#f5e0dc"
+
+[derived]
+# Historical section retained as the single canonical storage location.
+# `theme set tint.enabled/strength` are CLI aliases; no duplicate [tint] table.
+# When enabled, generated surfaces are blended with color.accent only in memory.
+tint_backgrounds = false
+tint_strength = 0.08
+
+[ui]
+palette = "Catppuccin Mocha"
+alpha_window = 0.9
+alpha_terminal = 0.9
+alpha_hover = 0.62
+alpha_border = 0.9
+alpha_border_strong = 0.9
+alpha_tooltip = 0.98
+alpha_input = 0.96
+radius_panel_px = 14
+radius_dunst_px = 12
+border_width_wofi_px = 2
+radius_control_px = 10
+radius_wofi_window_px = 8
+radius_apps_panel_px = 15.5
+radius_apps_input_px = 8.5
+border_width_px = 1
+font = "Adwaita Sans"
+font_size_base_px = 13
+font_size_apps_px = 11.7
+font_wofi = "CaskaydiaCove Nerd Font"
+font_wofi_size_px = 18
+font_dunst_size_px = 11
+
+[ui.colors]
+rosewater = "#f5e0dc"
+flamingo = "#f2cdcd"
+pink = "#f5c2e7"
+mauve = "#cba6f7"
+maroon = "#eba0ac"
+peach = "#fab387"
+teal = "#94e2d5"
+sky = "#89dceb"
+sapphire = "#74c7ec"
+blue = "#89b4fa"
+
+[terminal]
+palette = "Mocha Purple Neutral"
+background = "#211e2a"
+foreground = "#ffffff"
+cursor = "#bea3d2"
+selection = "#493953"
+selection_text = "#ffffff"
+ansi_follow_accent = false
+font = "monospace:size=8"
+pad = "0x0 center-when-maximized-and-fullscreen"
+blur = true
+ansi_regular0 = "#242424"
+ansi_regular1 = "#f62b5a"
+ansi_regular2 = "#47b413"
+ansi_regular3 = "#e3c401"
+ansi_regular4 = "#24acd4"
+ansi_regular5 = "#b18cc8"
+ansi_regular6 = "#13c299"
+ansi_regular7 = "#e6e6e6"
+ansi_bright0 = "#616161"
+ansi_bright1 = "#ff4d51"
+ansi_bright2 = "#35d450"
+ansi_bright3 = "#e9e836"
+ansi_bright4 = "#5dc5f8"
+ansi_bright5 = "#cba9df"
+ansi_bright6 = "#24dfc4"
+ansi_bright7 = "#ffffff"
+
+[btop]
+# Empty preserves btop's inheritance of the terminal background.
+background = ""
+
+[window_border]
+# Independent border colors accept #RRGGBB or an existing @theme reference.
+# border_angle, border_size and rounding remain in [hyprland].
+active_start = "#7fd6ff"
+active_end = "#a9b8ff"
+inactive = "#45506c"
+active_alpha = "ee"
+inactive_alpha = "aa"
+
+[blur]
+blur_enabled = true
+blur_size = 3
+blur_passes = 1
+
+[hyprland]
+bar_background = "#211e2a"
+bar_alpha = 1.0
+border_size = 2
+border_angle = 45
+rounding = 10
+rounding_power = 2
+bar_height = 18
+bar_part_of_window = true
+bar_precedence_over_border = true
+bar_title_enabled = false
+bar_text_size = 10
+bar_text_font = "Sans"
+bar_buttons_alignment = "right"
+bar_padding = 6
+bar_button_padding = 5
+button_size = 12
+
+# Window opacity shared by Hyprland's window rules. It multiplies the global
+# hyprland.bar_alpha for these windows and their hyprbars decorations.
+[hyprland.window_opacity]
+transparency-dolphin = 0.9
+transparency-kde-kcalc = 0.9
+transparency-kde-kclock = 0.9
+transparency-kde-kolourpaint = 0.9
+transparency-kde-kweather = 0.9
+transparency-kde-kate = 0.9
+transparency-kde-okular = 0.9
+transparency-kde-gwenview = 0.9
+transparency-kde-ark = 0.9
+transparency-kde-spectacle = 0.9
+transparency-nwg-look = 0.9
+transparency-nm-connection-editor = 0.9
+transparency-firefox = 0.9
+transparency-polkit-agent = 0.9
+
+# Permanent per-app bar colors. Alpha remains global except explicitly sourced
+# from the terminal surface for Foot; no general per-app alpha overrides exist.
+# `enabled = false` disables every app color and returns to the global bar.
+# Other apps use bar_alpha × matching Hyprland window opacity. Foot uses
+# bar_alpha × ui.alpha_terminal (its Hyprland window opacity is 1.0).
+[hyprland.bar_overrides]
+enabled = true
+
+[hyprland.bar_overrides.dolphin]
+class = "^org\\.kde\\.dolphin$"
+bar_background = "@mantle"
+
+[hyprland.bar_overrides.kcalc]
+class = "^org\\.kde\\.kcalc$"
+bar_background = "@accent"
+
+[hyprland.bar_overrides.kclock]
+class = "^org\\.kde\\.kclock$"
+bar_background = "@background"
+
+[hyprland.bar_overrides.kolourpaint]
+class = "^org\\.kde\\.kolourpaint$"
+bar_background = "@crust"
+
+[hyprland.bar_overrides.kweather]
+class = "^org\\.kde\\.kweather$"
+bar_background = "@background"
+
+[hyprland.bar_overrides.kate]
+class = "^org\\.kde\\.kate$"
+bar_background = "@mantle"
+
+[hyprland.bar_overrides.okular]
+class = "^org\\.kde\\.okular$"
+bar_background = "@background"
+
+[hyprland.bar_overrides.gwenview]
+class = "^org\\.kde\\.gwenview$"
+bar_background = "@mantle"
+
+[hyprland.bar_overrides.ark]
+class = "^org\\.kde\\.ark$"
+bar_background = "@crust"
+
+[hyprland.bar_overrides.spectacle]
+class = "^org\\.kde\\.spectacle$"
+bar_background = "@background"
+
+[hyprland.bar_overrides.nwg_look]
+class = "^nwg-look$"
+bar_background = "@mantle"
+
+[hyprland.bar_overrides.nm_connection_editor]
+class = "^nm-connection-editor$"
+bar_background = "@crust"
+
+[hyprland.bar_overrides.firefox]
+class = "^firefox$"
+bar_background = "#ffffff"
+
+[hyprland.bar_overrides.polkit]
+class = "^org\\.kde\\.polkit-kde-authentication-agent-1$"
+bar_background = "@background"
+
+[hyprland.bar_overrides.foot]
+class = "^foot$"
+bar_background = "@terminal_background"
+alpha_source = "terminal"
+
+[hyprland.bar_overrides.spotify]
+class = "^spotify$"
+bar_background = "#121212"
+
+[hyprland.bar_overrides.steam]
+class = "^steam$"
+bar_background = "#171a21"
+
+[hyprland.bar_overrides.discord]
+class = "^discord$"
+bar_background = "#2b2d31"
+
+[hyprland.bar_overrides.kwrite]
+class = "^org\\.kde\\.kwrite$"
+bar_background = "@mantle"
+
+[system_dialog]
+alpha = 0.9
+entry_alpha = 0.94
+button_alpha = 0.78
+radius_px = 12
+control_radius_px = 8
+font = "Adwaita Sans"
+font_fallback = "Noto Sans"
+font_size_px = 11.7
+
+
+[waybar]
+position = "top"
+popup_clearance_px = 4
+border_enabled = false
+hover_alpha = 0.85
+muted_alpha = 0.48
+icon_mode = "multicolor"
+icon_mono_color = "#ffffff"
+mono_values = true
+taskbar_style = 1
+background = "global"
+alpha = "global"
+status_alpha = "global"
+border = "global"
+border_alpha = "global"
+status_border_alpha = "global"
+radius_px = "global"
+font = "global"
+
+[power_panel]
+background = "global"
+alpha = "global"
+border = "global"
+border_alpha = "global"
+radius_px = "global"
+tooltip_radius_px = "global"
+font = "global"
+hover = "global"
+hover_alpha = "global"
+active = "global"
+active_alpha = "global"
+text = "global"
+# Icon colors are panel-owned fixed roles, not accent derivations.
+icon_poweroff = "#f38ba8"
+icon_reboot = "#fab387"
+icon_sleep = "#89b4fa"
+icon_logout = "#b4befe"
+icon_mode = "multicolor"
+icon_mono_color = "#ffffff"
+
+[user_panel]
+# Alphas propios del panel de usuario; preservan los píxeles actuales.
+border_alpha = 0.85
+hover_border_alpha = 0.55
+active_alpha = 0.18
+active_border_alpha = 0.65
+separator_alpha = 0.82
+disabled_alpha = 0.40
+card_border_alpha = 0.75
+scrollbar_alpha = 0.38
+scrollbar_hover_alpha = 0.58
+tooltip_border_alpha = 0.90
+
+[desktop_icons]
+# Valores actuales del CSS embebido que difieren de los globales.
+label_size_px = 11
+label_small_px = 10
+label_large_px = 12
+hover_alpha = 0.9
+selected_border_alpha = 0.65
+
+[context_menu]
+# Preserve the helper's existing hover opacity and radii; global alpha_hover
+# and radius_control_px currently differ and would change its default pixels.
+hover_alpha = 0.9
+radius_menu_px = 12
+radius_item_px = 8
+
+# All legacy paths are aliases to their sole editable profile location above.
+# Do not add duplicate [compat.*] values here.

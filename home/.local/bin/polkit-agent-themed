@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+agent=/usr/lib/polkit-kde-authentication-agent-1
+runtime=${XDG_RUNTIME_DIR:-/run/user/$UID}
+lock="$runtime/polkit-agent-themed.lock"
+
+# Hold the lock for the agent's lifetime; concurrent autostart/manual launches exit.
+exec 9>"$lock"
+flock -n 9 || exit 0
+if pgrep -f '^/usr/lib/polkit-kde-authentication-agent-1$' >/dev/null; then
+    exit 0
+fi
+
+exec env \
+    QT_QUICK_BACKEND=software \
+    QT_QPA_PLATFORMTHEME=gtk3 \
+    GTK_THEME=MochaPurple \
+    QT_QUICK_CONTROLS_STYLE=org.kde.desktop \
+    XDG_CONFIG_HOME="$HOME/.config/polkit-agent-theme" \
+    "$agent"

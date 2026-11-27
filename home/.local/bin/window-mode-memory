@@ -1,0 +1,775 @@
+#!/usr/bin/env python3
+"""Remember and restore eligible Hyprland window modes (0.56.2, Lua IPC)."""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import logging
+from logging.handlers import RotatingFileHandler
+import os
+from pathlib import Path
+import re
+import selectors
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from typing import Any
+
+
+# Editable policy. Match the window's initial_class, not its process executable.
+EXCLUDED_EXACT_CLASSES = {"", "foot", "uuctl", "steam"}
+EXCLUDED_CLASS_REGEXES = (
+    re.compile(r"^steam_app_.*$", re.IGNORECASE),
+    re.compile(r"^xdg-desktop-portal.*$", re.IGNORECASE),
+    re.compile(r"^uuctl(?:-.*)?$", re.IGNORECASE),
+)
+EXCLUDED_TITLE_REGEXES = (
+    re.compile(r"(?:dialog|popup|tooltip|notification|toasts|file chooser)", re.IGNORECASE),
+)
+SPECIAL_MINIMIZED_WORKSPACE = "special:minimized"
+# Reject tiny transient-looking windows. Set to (0, 0) to disable this heuristic.
+MIN_PRIMARY_SIZE = (180, 120)
+
+EVENT_NAMES = {
+    "openwindow",
+    "closewindow",
+    "fullscreen",
+    "changefloatingmode",
+    "movewindowv2",
+    "windowtitlev2",
+    "activewindowv2",
+}
+MODES = {"tile", "float", "maximize", "fullscreen"}
+ADDRESS_RE = re.compile(r"^(?:0x)?([0-9a-fA-F]+)$", re.IGNORECASE)
+SIGNATURE_RE = re.compile(r"[^A-Za-z0-9_-]+")
+DEBOUNCE_SECONDS = 0.12
+OPEN_SETTLE_SECONDS = 0.12
+VERIFY_RETRIES = 5
+VERIFY_PAUSE_SECONDS = 0.06
+COMMAND_TIMEOUT_SECONDS = 2.0
+LOG_MAX_BYTES = 512 * 1024
+LOG_BACKUPS = 3
+
+
+def normalize_address(value: str) -> str | None:
+    """Canonicalize socket2/client addresses as lowercase 0x-prefixed hex."""
+    match = ADDRESS_RE.fullmatch(str(value).strip())
+    if not match:
+        return None
+    return "0x" + match.group(1).lower()
+
+
+def mode_from_client(client: dict[str, Any]) -> str | None:
+    """Derive mode from Hyprland's clients JSON, in the requested precedence."""
+    value = client.get("fullscreen", client.get("fullscreen_state_internal", 0))
+    if isinstance(value, bool):
+        fullscreen_state = 2 if value else 0
+    else:
+        try:
+            fullscreen_state = int(value or 0)
+        except (TypeError, ValueError):
+            fullscreen_state = 0
+    if fullscreen_state == 2:
+        return "fullscreen"
+    if fullscreen_state == 1:
+        return "maximize"
+    return "float" if bool(client.get("floating", False)) else "tile"
+
+
+def _truthy_optional(client: dict[str, Any], names: tuple[str, ...]) -> bool:
+    for name in names:
+        value = client.get(name)
+        if value not in (None, False, 0, "", [], {}):
+            return True
+    return False
+
+
+def client_class(client: dict[str, Any]) -> str:
+    value = client.get("initialClass")
+    return value if isinstance(value, str) else ""
+
+
+def workspace_name(client: dict[str, Any]) -> str:
+    workspace = client.get("workspace") or {}
+    if isinstance(workspace, dict):
+        return str(workspace.get("name", ""))
+    return str(workspace)
+
+
+def is_excluded(client: dict[str, Any]) -> bool:
+    klass = client_class(client)
+    if klass in EXCLUDED_EXACT_CLASSES:
+        return True
+    if any(pattern.search(klass) for pattern in EXCLUDED_CLASS_REGEXES):
+        return True
+    if workspace_name(client) == SPECIAL_MINIMIZED_WORKSPACE:
+        return True
+    title = str(client.get("title", ""))
+    if any(pattern.search(title) for pattern in EXCLUDED_TITLE_REGEXES):
+        return True
+    # These fields are optional and are not present in the inspected 0.56.2
+    # clients output, but honor them if a build/plugin supplies them.
+    if _truthy_optional(client, ("modal", "transient", "isTransient", "parent", "transientFor")):
+        return True
+    if _truthy_optional(client, ("minSize", "min_size", "minsize")):
+        return True
+    size = client.get("size")
+    if MIN_PRIMARY_SIZE != (0, 0) and isinstance(size, (list, tuple)) and len(size) == 2:
+        try:
+            if float(size[0]) < MIN_PRIMARY_SIZE[0] or float(size[1]) < MIN_PRIMARY_SIZE[1]:
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
+def app_requested_fullscreen(client: dict[str, Any]) -> bool:
+    """Best-effort distinguish client fullscreen requests from static rules."""
+    value = client.get("fullscreenClient", 0)
+    try:
+        return int(value or 0) != 0
+    except (TypeError, ValueError):
+        return bool(value)
+
+
+def state_root() -> Path:
+    base = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state")))
+    return base / "theme" / "window-mode-memory"
+
+
+def runtime_root() -> Path:
+    return Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+
+
+def pause_is_active(directory: Path | None = None, *, now: float | None = None) -> bool:
+    """Return whether a short-lived external mode-change pause is still valid."""
+    marker = (directory or runtime_root()) / "window-mode-memory.pause"
+    try:
+        expires = float(marker.read_text(encoding="ascii").strip())
+    except (OSError, ValueError):
+        return False
+    return expires > (time.time() if now is None else now)
+
+
+def instance_signature() -> str:
+    return os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "").strip()
+
+
+def safe_signature(signature: str) -> str:
+    if not signature:
+        raise RuntimeError("HYPRLAND_INSTANCE_SIGNATURE no está definido")
+    return SIGNATURE_RE.sub("_", signature)
+
+
+def configure_logging(directory: Path, dry_run: bool) -> logging.Logger:
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(directory, 0o700)
+    logger = logging.getLogger("window-mode-memory")
+    logger.setLevel(logging.INFO)
+    logger.handlers.clear()
+    formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+    file_handler = RotatingFileHandler(
+        directory / "daemon.log", maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUPS, encoding="utf-8"
+    )
+    file_handler.setFormatter(formatter)
+    logger.addHandler(file_handler)
+    stream_handler = logging.StreamHandler(sys.stderr)
+    stream_handler.setFormatter(formatter)
+    logger.addHandler(stream_handler)
+    logger.info("inicio%s", " --dry-run" if dry_run else "")
+    return logger
+
+
+def _read_json(path: Path) -> dict[str, Any] | None:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(value, dict) or value.get("version") != 1 or not isinstance(value.get("apps"), dict):
+        return None
+    value["apps"] = {
+        str(key): str(mode)
+        for key, mode in value["apps"].items()
+        if isinstance(key, str) and isinstance(mode, str) and mode in MODES and key
+    }
+    return value
+
+
+def load_state(directory: Path) -> dict[str, Any]:
+    primary = _read_json(directory / "state.json")
+    if primary is not None:
+        return primary
+    backup = _read_json(directory / "state.json.bak")
+    if backup is not None:
+        return backup
+    return {"version": 1, "apps": {}}
+
+
+def _atomic_json(path: Path, value: dict[str, Any]) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent, text=True)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(value, stream, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+        directory_fd = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+
+
+def save_state(directory: Path, state: dict[str, Any]) -> None:
+    previous = _read_json(directory / "state.json")
+    if previous is not None:
+        _atomic_json(directory / "state.json.bak", previous)
+    _atomic_json(directory / "state.json", state)
+
+
+class ModeMemory:
+    def __init__(self, args: argparse.Namespace, logger: logging.Logger):
+        self.args = args
+        self.logger = logger
+        self.state_dir: Path = args.state_dir
+        self.hyprctl: str = str(args.hyprctl)
+        self.dry_run: bool = args.dry_run
+        self.state = load_state(self.state_dir)
+        self.cache: dict[str, dict[str, Any]] = {}
+        self.primary_by_class: dict[str, str] = {}
+        self.sequence = 0
+        self.initialized = False
+        self.stopping = False
+
+    def command(self, *argv: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [self.hyprctl, *argv], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=COMMAND_TIMEOUT_SECONDS, check=False,
+        )
+
+    def clients(self) -> list[dict[str, Any]]:
+        result = self.command("-j", "clients")
+        if result.returncode != 0:
+            raise RuntimeError(f"hyprctl -j clients falló: {result.stderr.strip()}")
+        value = json.loads(result.stdout)
+        if not isinstance(value, list):
+            raise ValueError("hyprctl -j clients no devolvió una lista")
+        return [client for client in value if isinstance(client, dict)]
+
+    def _make_record(self, client: dict[str, Any]) -> dict[str, Any] | None:
+        address = normalize_address(str(client.get("address", "")))
+        klass = client_class(client)
+        if address is None or not klass:
+            return None
+        self.sequence += 1
+        return {
+            "address": address,
+            "class": str(client.get("class", "")),
+            "initial_class": klass,
+            "title": str(client.get("title", "")),
+            "mode": mode_from_client(client),
+            "workspace": workspace_name(client),
+            "floating": bool(client.get("floating", False)),
+            "fullscreen_client": client.get("fullscreenClient", 0),
+            "excluded": is_excluded(client),
+            "is_main_window": False,
+            "sequence": self.sequence,
+        }
+
+    def _register_primary(self, address: str, record: dict[str, Any]) -> None:
+        klass = record["initial_class"]
+        if record.get("excluded"):
+            record["is_main_window"] = False
+            return
+        current = self.primary_by_class.get(klass)
+        if current not in self.cache:
+            self.primary_by_class[klass] = address
+            record["is_main_window"] = True
+        else:
+            record["is_main_window"] = current == address
+
+    def refresh(self, *, opening: set[str] | None = None, initial: bool = False) -> None:
+        opening = opening or set()
+        clients = self.clients()
+        seen: set[str] = set()
+        for client in clients:
+            address = normalize_address(str(client.get("address", "")))
+            if address is None:
+                self.logger.warning("clients devolvió address inválida: %r", client.get("address"))
+                continue
+            seen.add(address)
+            old = self.cache.get(address)
+            new = self._make_record(client)
+            if new is None:
+                continue
+            if old is not None:
+                new["sequence"] = old["sequence"]
+                new["is_main_window"] = old["is_main_window"]
+                # Preserve the first stable identity for this address.
+                if old.get("initial_class"):
+                    new["initial_class"] = old["initial_class"]
+            else:
+                self._register_primary(address, new)
+            if (
+                not new["excluded"]
+                and new["workspace"] != SPECIAL_MINIMIZED_WORKSPACE
+                and not new["is_main_window"]
+                and self.primary_by_class.get(new["initial_class"]) not in self.cache
+            ):
+                self._register_primary(address, new)
+            if old is not None and not initial:
+                changed = {
+                    "modo": old.get("mode") != new.get("mode"),
+                    "workspace": old.get("workspace") != new.get("workspace"),
+                    "principal": old.get("is_main_window") != new.get("is_main_window"),
+                    "excluida": old.get("excluded") != new.get("excluded"),
+                }
+                changes = [key for key, value in changed.items() if value]
+                if changes:
+                    self.logger.info(
+                        "cache %s cambió=%s modo=%s workspace=%s principal=%s excluida=%s",
+                        address, ",".join(changes), new.get("mode"), new.get("workspace"),
+                        new.get("is_main_window"), new.get("excluded"),
+                    )
+            self.cache[address] = new
+
+            if (
+                not initial and address not in opening and new["is_main_window"]
+                and not new["excluded"] and new["workspace"] != SPECIAL_MINIMIZED_WORKSPACE
+                and old is not None and old.get("mode") != new.get("mode") and new.get("mode")
+            ):
+                self.remember(new["initial_class"], new["mode"], f"cambio de modo de {address}")
+
+        # Recover from a missed close event/reconnect. Save the last cached
+        # mode if possible, then promote the oldest remaining eligible window.
+        for address in list(self.cache):
+            if address in seen:
+                continue
+            stale = self.cache.pop(address)
+            if stale.get("is_main_window"):
+                if not stale.get("excluded") and stale.get("workspace") != SPECIAL_MINIMIZED_WORKSPACE:
+                    self.remember(stale["initial_class"], stale.get("mode"), f"address desapareció: {address}")
+                klass = stale["initial_class"]
+                self.primary_by_class.pop(klass, None)
+                candidates = [
+                    item for item in self.cache.values()
+                    if item.get("initial_class") == klass and not item.get("excluded")
+                    and item.get("workspace") != SPECIAL_MINIMIZED_WORKSPACE
+                ]
+                if candidates:
+                    promoted = min(candidates, key=lambda item: item["sequence"])
+                    promoted["is_main_window"] = True
+                    self.primary_by_class[klass] = promoted["address"]
+        if initial:
+            self.initialized = True
+
+    def remember(self, klass: str, mode: str | None, reason: str) -> None:
+        if not klass or mode not in MODES:
+            return
+        if pause_is_active(self.args.runtime_dir):
+            self.logger.info("pausa temporal activa; no guardo %s=%s (%s)", klass, mode, reason)
+            return
+        if self.state["apps"].get(klass) == mode:
+            return
+        self.state["apps"][klass] = mode
+        if self.dry_run:
+            self.logger.info("dry-run: guardaría %s=%s (%s)", klass, mode, reason)
+        else:
+            save_state(self.state_dir, self.state)
+            self.logger.info("guardado %s=%s (%s)", klass, mode, reason)
+
+    def handle_close(self, address: str) -> None:
+        cached = self.cache.get(address)
+        if cached is None:
+            self.logger.warning("closewindow sin entrada de caché para address=%s", address)
+        if cached and cached.get("is_main_window") and not cached.get("excluded") and cached.get("workspace") != SPECIAL_MINIMIZED_WORKSPACE:
+            self.logger.info(
+                "closewindow address=%s class=%s modo_cache=%s; persisto por evento",
+                address, cached["initial_class"], cached.get("mode"),
+            )
+            self.remember(cached["initial_class"], cached.get("mode"), f"cierre de {address}")
+        self.cache.pop(address, None)
+        if cached and cached.get("is_main_window"):
+            klass = cached["initial_class"]
+            self.primary_by_class.pop(klass, None)
+            candidates = [
+                item for item in self.cache.values()
+                if item.get("initial_class") == klass and not item.get("excluded")
+                and item.get("workspace") != SPECIAL_MINIMIZED_WORKSPACE
+            ]
+            if candidates:
+                promoted = min(candidates, key=lambda item: item["sequence"])
+                promoted["is_main_window"] = True
+                self.primary_by_class[klass] = promoted["address"]
+                self.logger.info("promovida ventana principal %s para %s", promoted["address"], klass)
+
+    def _window(self, address: str) -> dict[str, Any] | None:
+        normalized = normalize_address(address)
+        if normalized is None:
+            return None
+        for client in self.clients():
+            if normalize_address(str(client.get("address", ""))) == normalized:
+                return client
+        return None
+
+    def _dispatch(self, address: str, lua: str) -> bool:
+        if self.dry_run:
+            self.logger.info("dry-run: dispatch dirigido a %s: %s", address, lua)
+            return True
+        result = self.command("dispatch", lua)
+        if result.returncode != 0 or result.stdout.strip() != "ok" or result.stderr.strip():
+            self.logger.error("dispatch falló para %s: %s", address, result.stderr.strip() or result.stdout.strip())
+            return False
+        return True
+
+    @staticmethod
+    def _selector(address: str) -> str:
+        normalized = normalize_address(address)
+        if normalized is None:
+            raise ValueError("address inválida")
+        return f'address:{normalized}'
+
+    def _set_fullscreen(self, address: str, mode: str, action: str) -> bool:
+        selector = self._selector(address)
+        mode_name = {"maximize": "maximized", "fullscreen": "fullscreen"}.get(mode)
+        action_name = {"enable": "set", "disable": "unset", "set": "set", "unset": "unset", "toggle": "toggle"}.get(action)
+        if mode_name is None or action_name is None:
+            raise ValueError(f"modo/acción fullscreen inválidos: {mode!r}/{action!r}")
+        lua = (
+            "hl.dsp.window.fullscreen({"
+            f'mode="{mode_name}", action="{action_name}", window="{selector}"'
+            "})"
+        )
+        return self._dispatch(address, lua)
+
+    def _set_float(self, address: str, action: str) -> bool:
+        selector = self._selector(address)
+        if action not in {"toggle", "enable", "disable", "on", "off"}:
+            raise ValueError(f"acción float inválida: {action!r}")
+        lua = f'hl.dsp.window.float({{action="{action}", window="{selector}"}})'
+        return self._dispatch(address, lua)
+
+    def _restore(self, address: str, desired: str) -> str:
+        try:
+            client = self._window(address)
+        except (RuntimeError, ValueError, json.JSONDecodeError, OSError, subprocess.SubprocessError) as error:
+            self.logger.warning("no se pudo consultar %s para restaurar: %s", address, error)
+            return f"ignorado: consulta falló ({error})"
+        if client is None or is_excluded(client) or workspace_name(client) == SPECIAL_MINIMIZED_WORKSPACE:
+            return "ignorado: ventana ausente, excluida o en special:minimized"
+        actual = mode_from_client(client)
+        if actual == desired:
+            self.logger.info("sin cambio para %s (%s ya coincide)", address, desired)
+            return f"ya coincide con {desired}"
+        if actual in {"fullscreen", "maximize"} and app_requested_fullscreen(client):
+            self.logger.info("la app gana: %s abrió en %s (fullscreenClient=%s)", address, actual, client.get("fullscreenClient"))
+            return f"ignorado: la app abrió en {actual} y prevalece su solicitud"
+
+        self.logger.info("restaurando %s: %s -> %s", address, actual, desired)
+        current = client
+        # Remove a compositor/static fullscreen mode before changing the base mode.
+        if actual in {"fullscreen", "maximize"}:
+            if not self._set_fullscreen(address, actual, "unset"):
+                return "ignorado: falló dispatcher para salir de fullscreen/maximize"
+            current = self._verified_client(address, lambda item: mode_from_client(item) not in {"fullscreen", "maximize"})
+            if current is None:
+                self.logger.warning("no se verificó la salida del modo fullscreen/maximize para %s", address)
+                return "ignorado: no se verificó la salida de fullscreen/maximize"
+
+        if desired in {"tile", "float"}:
+            want_float = desired == "float"
+            if bool(current.get("floating", False)) != want_float:
+                if not self._set_float(address, "enable" if want_float else "disable"):
+                    return "ignorado: falló dispatcher float"
+        elif desired in {"fullscreen", "maximize"}:
+            if not self._set_fullscreen(address, desired, "set"):
+                return "ignorado: falló dispatcher fullscreen"
+
+        target = lambda item: mode_from_client(item) == desired
+        if self.dry_run:
+            self.logger.info("dry-run: se omite verificación que requeriría ejecutar el dispatcher")
+            return f"dry-run: habría restaurado {desired}"
+        if self._verified_client(address, target) is None:
+            self.logger.warning("estado final de %s no coincide con %s", address, desired)
+            return f"ignorado: dispatcher ejecutado pero {desired} no quedó verificado"
+        else:
+            self.logger.info("estado final verificado: %s=%s", address, desired)
+            return f"restaurado {desired}"
+
+    def _verified_client(self, address: str, predicate: Any) -> dict[str, Any] | None:
+        for attempt in range(VERIFY_RETRIES):
+            try:
+                client = self._window(address)
+            except (RuntimeError, ValueError, json.JSONDecodeError, OSError, subprocess.SubprocessError):
+                client = None
+            if client is not None and predicate(client):
+                return client
+            if attempt + 1 < VERIFY_RETRIES:
+                time.sleep(VERIFY_PAUSE_SECONDS)
+        return None
+
+    def handle_open(self, addresses: list[str | None]) -> None:
+        # Update cache elsewhere, but do not apply persisted modes during an
+        # externally coordinated selector/minimize/restore transaction.
+        if pause_is_active(self.args.runtime_dir):
+            self.logger.info("pausa temporal activa; omito restauración automática al abrir")
+            return
+        # Wait one short debounce interval for rules and class to settle.
+        time.sleep(OPEN_SETTLE_SECONDS)
+        for address in addresses:
+            if address is None:
+                self.logger.info("openwindow resultado=ignorado: address inválida")
+                continue
+            client = None
+            for _ in range(4):
+                try:
+                    client = self._window(address)
+                except (RuntimeError, ValueError, json.JSONDecodeError, OSError, subprocess.SubprocessError) as error:
+                    self.logger.warning("consulta post-open falló: %s", error)
+                if client and client_class(client):
+                    break
+                time.sleep(OPEN_SETTLE_SECONDS)
+            if client is None or not client_class(client):
+                self.logger.info("openwindow address=%s resultado=ignorado: no se estabilizó la clase", address)
+                continue
+            try:
+                self.refresh(opening={address})
+            except (RuntimeError, ValueError, json.JSONDecodeError, OSError, subprocess.SubprocessError) as error:
+                self.logger.warning("refresh post-open falló para %s: %s", address, error)
+                self.logger.info("openwindow address=%s class=%s resultado=ignorado: refresh falló", address, client_class(client))
+                continue
+            cached = self.cache.get(address)
+            if not cached or not cached.get("is_main_window") or cached.get("excluded"):
+                self.logger.info("openwindow address=%s class=%s resultado=excluido/no principal", address, client_class(client))
+                continue
+            if cached.get("workspace") == SPECIAL_MINIMIZED_WORKSPACE:
+                self.logger.info("openwindow address=%s class=%s resultado=ignorado: special:minimized", address, cached["initial_class"])
+                continue
+            desired = self.state["apps"].get(cached["initial_class"])
+            if desired not in MODES:
+                self.logger.info("openwindow address=%s class=%s resultado=sin modo guardado", address, cached["initial_class"])
+                continue
+            # Client-owned fullscreen/maximize requests outrank persisted state.
+            actual = mode_from_client(client)
+            if actual in {"fullscreen", "maximize"} and app_requested_fullscreen(client):
+                self.logger.info("openwindow address=%s class=%s resultado=ignorado: prevalece solicitud de app (%s)", address, cached["initial_class"], actual)
+                continue
+            result = self._restore(address, desired)
+            self.logger.info("openwindow address=%s class=%s resultado=%s", address, cached["initial_class"], result)
+
+    @staticmethod
+    def _event_address(name: str, data: str) -> str | None:
+        if name == "fullscreen":
+            return None  # This socket2 event has no address.
+        if name == "activewindowv2" and not data.strip():
+            return None  # Empty payload is Hyprland's no-active-window event.
+        raw = data.split(",", 1)[0].strip()
+        return normalize_address(raw)
+
+    def process_events(self, events: list[tuple[str, str]]) -> None:
+        if events:
+            self.logger.info("socket2 batch: %s", ",".join(name for name, _data in events))
+        normalized_events: list[tuple[str, str, str | None]] = []
+        for name, data in events:
+            address = self._event_address(name, data)
+            normalized_events.append((name, data, address))
+            if name != "fullscreen" and not (name == "activewindowv2" and not data.strip()) and address is None:
+                self.logger.warning("socket2 address inválida; evento=%s dato=%r", name, data)
+        # changefloatingmode carries an address and the new float bit. Preserve
+        # it in cache before closewindow removes that address from clients.
+        # fullscreen carries no address, so its final pre-close state can only
+        # be recovered from the last clients snapshot.
+        for name, data, address in normalized_events:
+            if name != "changefloatingmode":
+                continue
+            fields = data.split(",", 1)
+            if address is None:
+                continue
+            if len(fields) != 2 or fields[1].strip() not in {"0", "1"}:
+                self.logger.warning("socket2 dato changefloatingmode inválido; evento=%s dato=%r", name, data)
+                continue
+            flag = fields[1].strip() == "1"
+            cached = self.cache.get(address)
+            if cached is None:
+                self.logger.warning("changefloatingmode sin entrada de caché; address=%s dato=%r", address, data)
+                continue
+            if cached and cached.get("is_main_window") and not cached.get("excluded") and cached.get("workspace") != SPECIAL_MINIMIZED_WORKSPACE:
+                cached["floating"] = flag
+                if cached.get("mode") not in {"maximize", "fullscreen"}:
+                    cached["mode"] = "float" if flag else "tile"
+                    self.remember(cached["initial_class"], cached["mode"], f"changefloatingmode {address}")
+        for name, _data, address in normalized_events:
+            if name == "closewindow" and address is not None:
+                self.handle_close(address)
+
+        open_addresses: list[str | None] = []
+        for name, _data, address in normalized_events:
+            if name == "openwindow":
+                open_addresses.append(address)
+        try:
+            # Include all other events as triggers; open windows are not cached
+            # until their short post-map wait has passed.
+            self.refresh(opening={address for address in open_addresses if address is not None}, initial=not self.initialized)
+        except (RuntimeError, ValueError, json.JSONDecodeError, OSError, subprocess.SubprocessError) as error:
+            self.logger.warning("refresh de clients falló: %s", error)
+        if open_addresses:
+            self.handle_open(open_addresses)
+
+
+def socket2_path(args: argparse.Namespace, signature: str) -> Path:
+    override = args.socket2_path or os.environ.get("WINDOW_MODE_MEMORY_SOCKET2")
+    if override:
+        return Path(override)
+    return runtime_root() / "hypr" / signature / ".socket2.sock"
+
+
+def test_paths_are_safe(args: argparse.Namespace) -> None:
+    if not args.test_mode:
+        return
+    if not args.test_root:
+        raise RuntimeError("--test-mode requiere --test-root")
+    root = Path(args.test_root).resolve()
+    paths = [Path(args.state_dir).resolve(), Path(args.runtime_dir).resolve(), Path(args.socket2_path).resolve(), Path(args.hyprctl).resolve()]
+    if any(path != root and root not in path.parents for path in paths):
+        raise RuntimeError("--test-mode solo admite rutas contenidas en --test-root")
+    if not args.dry_run:
+        # Integration tests use a disposable fake hyprctl in the temp root.
+        if Path(args.hyprctl).name != "hyprctl-mock":
+            raise RuntimeError("--test-mode sin --dry-run exige un ejecutable llamado hyprctl-mock")
+
+
+def show_status(directory: Path, logger_path: Path, lock_path: Path) -> int:
+    state = load_state(directory)
+    print(json.dumps({
+        "state_file": str(directory / "state.json"),
+        "backup_file": str(directory / "state.json.bak"),
+        "log_file": str(logger_path),
+        "lock_file": str(lock_path),
+        "apps": state["apps"],
+    }, ensure_ascii=False, indent=2))
+    return 0
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dry-run", action="store_true", help="log actions without dispatching or writing state.json")
+    parser.add_argument("--status", action="store_true", help="show saved modes and paths, then exit")
+    parser.add_argument("--test-mode", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--test-root", help=argparse.SUPPRESS)
+    parser.add_argument("--socket2-path", help=argparse.SUPPRESS)
+    parser.add_argument("--hyprctl", default=os.environ.get("WINDOW_MODE_MEMORY_HYPRCTL", "/usr/bin/hyprctl"), help=argparse.SUPPRESS)
+    parser.add_argument("--state-dir", type=Path, default=Path(os.environ.get("WINDOW_MODE_MEMORY_STATE_DIR", str(state_root()))), help=argparse.SUPPRESS)
+    parser.add_argument("--runtime-dir", type=Path, default=Path(os.environ.get("WINDOW_MODE_MEMORY_RUNTIME_DIR", str(runtime_root()))), help=argparse.SUPPRESS)
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    signature = instance_signature()
+    if not signature and not args.status:
+        print("window-mode-memory: HYPRLAND_INSTANCE_SIGNATURE no está definido", file=sys.stderr)
+        return 2
+    safe_sig = safe_signature(signature) if signature else "no-instance"
+    lock_path = args.runtime_dir / f"window-mode-memory-{safe_sig}.lock"
+    log_path = args.state_dir / "daemon.log"
+    if args.status:
+        return show_status(args.state_dir, log_path, lock_path)
+
+    try:
+        test_paths_are_safe(args)
+    except RuntimeError as error:
+        print(f"window-mode-memory: {error}", file=sys.stderr)
+        return 2
+
+    logger = configure_logging(args.state_dir, args.dry_run)
+    lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lock_file = lock_path.open("a+", encoding="utf-8")
+    try:
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            logger.info("ya hay una instancia para %s; salida silenciosa", signature)
+            return 0
+        lock_file.seek(0)
+        lock_file.truncate()
+        lock_file.write(f"{os.getpid()}\n")
+        lock_file.flush()
+        os.chmod(lock_path, 0o600)
+
+        app = ModeMemory(args, logger)
+        def stop(_signum: int, _frame: Any) -> None:
+            app.stopping = True
+        signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGINT, stop)
+
+        try:
+            app.refresh(initial=True)
+            logger.info("caché inicial: %d ventanas", len(app.cache))
+        except (RuntimeError, ValueError, json.JSONDecodeError, OSError, subprocess.SubprocessError) as error:
+            logger.warning("snapshot inicial no disponible: %s", error)
+
+        path = socket2_path(args, signature)
+        logger.info("escuchando %s; state=%s", path, args.state_dir)
+        while not app.stopping:
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stream:
+                    stream.connect(str(path))
+                    stream.setblocking(False)
+                    selector = selectors.DefaultSelector()
+                    selector.register(stream, selectors.EVENT_READ)
+                    buffer = b""
+                    pending: list[tuple[str, str]] = []
+                    deadline: float | None = None
+                    while not app.stopping:
+                        timeout = 0.25
+                        if deadline is not None:
+                            timeout = max(0.0, min(timeout, deadline - time.monotonic()))
+                        ready = selector.select(timeout)
+                        if ready:
+                            chunk = stream.recv(65536)
+                            if not chunk:
+                                raise ConnectionError("socket2 cerró la conexión")
+                            buffer += chunk
+                            while b"\n" in buffer:
+                                raw, buffer = buffer.split(b"\n", 1)
+                                line = raw.decode("utf-8", errors="replace").strip()
+                                if ">>" not in line:
+                                    continue
+                                name, data = line.split(">>", 1)
+                                if name in EVENT_NAMES:
+                                    pending.append((name, data))
+                                    deadline = time.monotonic() + DEBOUNCE_SECONDS
+                        if deadline is not None and time.monotonic() >= deadline:
+                            app.process_events(pending)
+                            pending = []
+                            deadline = None
+                    selector.close()
+            except (OSError, ConnectionError) as error:
+                if not app.stopping:
+                    logger.warning("socket2 desconectado (%s); reconecto en 1s", error)
+                    time.sleep(1.0)
+            except Exception:
+                logger.exception("error procesando socket2; reconecto en 1s")
+                if not app.stopping:
+                    time.sleep(1.0)
+        logger.info("salida limpia")
+        return 0
+    finally:
+        lock_file.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

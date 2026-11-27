@@ -1,0 +1,78 @@
+# Dunst configuration for the Waybar user panel.
+# Palette: Catppuccin Mocha, matching ~/.config/waybar/mocha.css.
+# History is read by ~/.local/bin/waybar-user-panel only when it opens.
+
+[global]
+    monitor = 0
+    follow = none
+    width = 320
+    height = (0, 300)
+    origin = top-right
+    offset = (10, 8)
+    notification_limit = 5
+    progress_bar = true
+    indicate_hidden = yes
+    # Alpha is carried by the RGBA colors below. Dunst's transparency setting
+    # only affects X11 and does not provide the desired opacity on Wayland.
+    separator_height = 1
+    padding = 12
+    horizontal_padding = 12
+    text_icon_padding = 9
+    frame_width = 0
+    frame_color = "{{color.surface1}}"
+    gap_size = 8
+    separator_color = frame
+    sort = yes
+    font = {{ui.font}} {{ui.font_dunst_size_px}}
+    line_height = 0
+    markup = full
+    format = "<b>%s</b>\n%b"
+    alignment = left
+    vertical_alignment = center
+    show_age_threshold = 60
+    ellipsize = end
+    ignore_newline = no
+    stack_duplicates = true
+    hide_duplicate_count = false
+    show_indicators = yes
+    enable_recursive_icon_lookup = true
+    icon_theme = Adwaita
+    icon_position = left
+    min_icon_size = 24
+    max_icon_size = 32
+    sticky_history = yes
+    history_length = 50
+    always_run_script = true
+    title = Dunst
+    class = Dunst
+    corner_radius = {{ui.radius_dunst_px}}
+    corners = all
+    mouse_left_click = close_current
+    mouse_middle_click = do_action, close_current
+    mouse_right_click = close_all
+
+[urgency_low]
+    background = "{{color.mantle}}{{hexalpha:ui.alpha_window}}"
+    foreground = "{{color.subtext}}"
+    frame_color = "{{color.surface1}}{{hexalpha:ui.alpha_border}}"
+    highlight = "{{derived.accent.dunst_low}}{{hexalpha:ui.alpha_window}}"
+    timeout = 5
+    default_icon = dialog-information
+
+[urgency_normal]
+    background = "{{color.base}}{{hexalpha:ui.alpha_window}}"
+    foreground = "{{color.text}}"
+    frame_color = "{{color.accent}}{{hexalpha:ui.alpha_border_strong}}"
+    highlight = "{{derived.accent.dunst_normal}}{{hexalpha:ui.alpha_window}}"
+    timeout = 8
+    override_pause_level = 30
+    default_icon = dialog-information
+
+[urgency_critical]
+    background = "{{color.base}}{{hexalpha:ui.alpha_window}}"
+    foreground = "{{semantic.critical_text}}"
+    frame_color = "{{semantic.danger}}{{hexalpha:ui.alpha_border_strong}}"
+    highlight = "{{semantic.dunst_critical}}{{hexalpha:ui.alpha_window}}"
+    timeout = 0
+    override_pause_level = 60
+    default_icon = dialog-warning

@@ -1,0 +1,102 @@
+#!/usr/bin/python3
+"""Waybar workspace labels and Lua dispatcher helper for Hyprland 0.56+."""
+
+import json
+import subprocess
+import sys
+
+HYPRCTL = "/usr/bin/hyprctl"
+WORKSPACES = tuple(range(1, 6))
+
+
+def hypr_json(*args):
+    result = subprocess.run(
+        [HYPRCTL, *args, "-j"], check=True, capture_output=True, text=True
+    )
+    return json.loads(result.stdout)
+
+
+def focus_workspace(workspace):
+    workspace = int(workspace)
+    if workspace < 1:
+        raise ValueError("workspace must be a positive numeric id")
+    result = subprocess.run(
+        [HYPRCTL, "dispatch", f"hl.dsp.focus({{ workspace = {workspace} }})"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    if result.stdout.strip() != "ok":
+        raise RuntimeError(result.stdout.strip() or result.stderr.strip())
+
+
+def switch(workspace):
+    workspace = int(workspace)
+    if workspace not in WORKSPACES:
+        raise ValueError("workspace must be in 1..5")
+    focus_workspace(workspace)
+
+
+def arrow(direction):
+    if direction not in {"left", "right"}:
+        raise ValueError("arrow direction must be left or right")
+    active = int(hypr_json("activeworkspace").get("id", 1))
+    workspaces = hypr_json("workspaces")
+    populated = {
+        int(workspace["id"])
+        for workspace in workspaces
+        if int(workspace.get("id", 0)) > 0 and int(workspace.get("windows", 0)) > 0
+    }
+    populated.add(active)
+    ordered = sorted(populated)
+    if len(ordered) < 2:
+        return
+    current_index = ordered.index(active)
+    delta = -1 if direction == "left" else 1
+    target = ordered[(current_index + delta) % len(ordered)]
+    if target != active:
+        focus_workspace(target)
+
+
+def render_current():
+    active = int(hypr_json("activeworkspace").get("id", 1))
+    print(json.dumps({"text": f"{active} ▾", "class": ["current"]}, ensure_ascii=False))
+
+
+def render_number(workspace):
+    active = int(hypr_json("activeworkspace").get("id", 1))
+    classes = ["active"] if active == workspace else ["inactive"]
+    print(json.dumps({"text": str(workspace), "class": classes}))
+
+
+def scroll(direction):
+    active = int(hypr_json("activeworkspace").get("id", 1))
+    delta = -1 if direction == "up" else 1
+    target = ((active - 1 + delta) % len(WORKSPACES)) + 1
+    switch(target)
+
+
+def main():
+    if len(sys.argv) < 2:
+        raise SystemExit("usage: waybar-workspaces current|render N|switch N|scroll up|down|arrow left|right")
+    command = sys.argv[1]
+    if command == "current" and len(sys.argv) == 2:
+        render_current()
+    elif command == "render" and len(sys.argv) == 3:
+        render_number(int(sys.argv[2]))
+    elif command == "switch" and len(sys.argv) == 3:
+        switch(int(sys.argv[2]))
+    elif command == "scroll" and len(sys.argv) == 3 and sys.argv[2] in {"up", "down"}:
+        scroll(sys.argv[2])
+    elif command == "arrow" and len(sys.argv) == 3 and sys.argv[2] in {"left", "right"}:
+        arrow(sys.argv[2])
+    else:
+        raise SystemExit("usage: waybar-workspaces current|render N|switch N|scroll up|down|arrow left|right")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError, json.JSONDecodeError, RuntimeError) as error:
+        print(f"waybar-workspaces: {error}", file=sys.stderr)
+        raise SystemExit(1)

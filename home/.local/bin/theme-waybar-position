@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+THEME_BIN="${HOME}/.local/bin/theme"
+
+if [[ $# -ne 1 || ( "$1" != top && "$1" != bottom ) ]]; then
+  printf 'Uso: theme-waybar-position top|bottom\n' >&2
+  exit 2
+fi
+
+"$THEME_BIN" set waybar.position "$1"
+"$THEME_BIN" apply --only waybar --accept-diff
+"$THEME_BIN" apply --only user-panel --accept-diff
+"$THEME_BIN" apply --only power_panel --accept-diff

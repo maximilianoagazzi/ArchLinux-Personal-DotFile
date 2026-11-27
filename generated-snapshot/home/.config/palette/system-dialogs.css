@@ -1,0 +1,8 @@
+/* Generated; edit style-tokens.conf and palette.conf, not this file. */
+* { font-family: "Adwaita Sans", "Noto Sans", sans-serif; font-size: 11.7px; }
+window.system-dialog, window#system-dialog, window.dialog#system-dialog, dialog#system-dialog, #system-dialog { background-color: rgba(33,30,42,0.9); color: #e4e5e8; border-radius: 12px; }
+#system-dialog box, #system-dialog label { color: #e4e5e8; background-color: transparent; }
+#system-dialog entry { color: #e4e5e8; caret-color: #bea3d2; background-color: rgba(41,42,48,0.94); background-image: none; border: 1px solid #34353b; border-radius: 8px; padding: 4px 9px; box-shadow: none; }
+#system-dialog entry:focus { border-color: #bea3d2; }
+#system-dialog button { color: #e4e5e8; background-color: rgba(41,42,48,0.78); background-image: none; border: 1px solid #34353b; border-radius: 8px; padding: 3px 12px; box-shadow: none; text-shadow: none; }
+#system-dialog button:hover { background-color: #34353b; border-color: #bea3d2; }

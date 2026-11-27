@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+config="$HOME/.config/waybar/taskbar-style.conf"
+
+current_style() {
+    local value=""
+    if [[ -r "$config" ]]; then
+        value=$(<"$config")
+        value="${value#"${value%%[![:space:]]*}"}"
+        value="${value%"${value##*[![:space:]]}"}"
+    fi
+    [[ "$value" == "STYLE=2" ]] && printf '2' || printf '1'
+}
+
+if [[ $# -ne 1 || ( "$1" != 1 && "$1" != 2 ) ]]; then
+    printf 'Uso: waybar-taskbar-style 1|2 (estilo actual: %s)\n' "$(current_style)" >&2
+    exit 2
+fi
+
+printf 'STYLE=%s\n' "$1" > "$config"
+# Construye el catálogo y genera la hoja global antes de una única recarga.
+for slot in {1..6}; do
+    WAYBAR_TASKBAR_STYLE_SWITCH=1 "$HOME/.local/bin/waybar-window-toggle" render "$slot" >/dev/null || true
+done
+pkill -USR2 -x waybar >/dev/null 2>&1 || true

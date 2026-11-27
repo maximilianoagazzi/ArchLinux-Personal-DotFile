@@ -1,0 +1,178 @@
+@define-color	rosewater  {{ui.colors.rosewater}};
+@define-color	rosewater-rgb  {{rgbfn:ui.colors.rosewater}};
+@define-color	flamingo  {{ui.colors.flamingo}};
+@define-color	flamingo-rgb  {{rgbfn:ui.colors.flamingo}};
+@define-color	pink  {{ui.colors.pink}};
+@define-color	pink-rgb  {{rgbfn:ui.colors.pink}};
+@define-color	mauve  {{derived.accent.wofi_selected_text}};
+@define-color	mauve-rgb  {{rgbfn:derived.accent.wofi_selected_text}};
+@define-color	red  {{semantic.danger}};
+@define-color	red-rgb  {{rgbfn:semantic.danger}};
+@define-color	maroon  {{ui.colors.maroon}};
+@define-color	maroon-rgb  {{rgbfn:ui.colors.maroon}};
+@define-color	peach  {{ui.colors.peach}};
+@define-color	peach-rgb  {{rgbfn:ui.colors.peach}};
+@define-color	yellow  {{semantic.warning}};
+@define-color	yellow-rgb  {{rgbfn:semantic.warning}};
+@define-color	green  {{semantic.success}};
+@define-color	green-rgb  {{rgbfn:semantic.success}};
+@define-color	teal  {{ui.colors.teal}};
+@define-color	teal-rgb  {{rgbfn:ui.colors.teal}};
+@define-color	sky  {{ui.colors.sky}};
+@define-color	sky-rgb  {{rgbfn:ui.colors.sky}};
+@define-color	sapphire  {{ui.colors.sapphire}};
+@define-color	sapphire-rgb  {{rgbfn:ui.colors.sapphire}};
+@define-color	blue  {{ui.colors.blue}};
+@define-color	blue-rgb  {{rgbfn:ui.colors.blue}};
+@define-color	lavender  {{derived.accent.wofi_border}};
+@define-color	lavender-rgb  {{rgbfn:derived.accent.wofi_border}};
+@define-color	text  {{color.text}};
+@define-color	text-rgb  {{rgbfn:color.text}};
+@define-color	subtext1  {{color.subtext_strong}};
+@define-color	subtext1-rgb  {{rgbfn:color.subtext_strong}};
+@define-color	subtext0  {{color.subtext}};
+@define-color	subtext0-rgb  {{rgbfn:color.subtext}};
+@define-color	overlay2  {{color.overlay2}};
+@define-color	overlay2-rgb  {{rgbfn:color.overlay2}};
+@define-color	overlay1  {{color.muted}};
+@define-color	overlay1-rgb  {{rgbfn:color.muted}};
+@define-color	overlay0  {{color.overlay0}};
+@define-color	overlay0-rgb  {{rgbfn:color.overlay0}};
+@define-color	surface2  {{color.surface2}};
+@define-color	surface2-rgb  {{rgbfn:color.surface2}};
+@define-color	surface1  {{color.surface1}};
+@define-color	surface1-rgb  {{rgbfn:color.surface1}};
+@define-color	surface0  {{color.surface0}};
+@define-color	surface0-rgb  {{rgbfn:color.surface0}};
+/* Main opacity control: rgba alpha 0.91 */
+@define-color	base  rgba({{rgb:color.base}}, {{ui.alpha_window}});
+@define-color	base-rgb  {{rgbfn:color.base}};
+@define-color	mantle  {{color.mantle}};
+@define-color	mantle-rgb  {{rgbfn:color.mantle}};
+@define-color	crust  {{color.crust}};
+@define-color	crust-rgb  {{rgbfn:color.crust}};
+
+/* System typography: same family and size as Wofi Apps. */
+* {
+  font-family: '{{ui.font}}', 'Noto Sans', sans-serif;
+  font-size: {{ui.font_size_apps_px}}px;
+}
+
+/* Window: transparent layer surface; #outer-box draws the rounded body. */
+window {
+  margin: 0;
+  padding: 2px;
+  border: none;
+  border-radius: {{ui.radius_apps_panel_px}}px;
+  background-color: transparent;
+  background-image: none;
+}
+
+/* Rounded body, no visible window border. */
+#outer-box {
+  margin: 0;
+  padding: 13px 0 9px;
+  border: 1px solid transparent;
+  border-radius: {{ui.radius_apps_panel_px}}px;
+  background-color: @base;
+  background-image: none;
+}
+
+/* The list containers must not add side padding: rows fill the width. */
+#inner-box,
+#scroll {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background-color: transparent;
+  background-image: none;
+}
+
+/* Search bar: same lupa, background and radius as Wofi Apps. */
+#input {
+  margin: 0 8.5px 10px;
+  padding: 4px 10.5px;
+  border: none;
+  outline-style: none;
+  outline-width: 0;
+  box-shadow: none;
+  border-radius: {{ui.radius_apps_input_px}}px;
+  color: @text;
+  background-color: rgba({{rgb:color.surface0}}, 0.96);
+  background-image: none;
+}
+
+#input:focus {
+  border: none;
+  outline-style: none;
+  outline-width: 0;
+  box-shadow: none;
+}
+
+#input image {
+  margin-right: 5.5px;
+  color: @sapphire;
+}
+
+/* Rows fill the window width; no margins or border shrink the selection. */
+#text {
+  margin: 0;
+  border: none;
+  color: @text;
+}
+
+#entry {
+  margin: 0;
+  padding: 8px 10.5px;
+  border: none;
+  border-radius: {{ui.radius_control_px}}px;
+  background-color: transparent;
+  background-image: none;
+}
+
+#entry arrow {
+  border: none;
+  color: @lavender;
+}
+
+#entry:hover {
+  background-color: rgba({{rgb:color.surface1}}, {{ui.alpha_hover}});
+  background-image: none;
+}
+
+#entry:hover #text {
+  color: @text;
+}
+
+/* Selected row: full-width neutral fill + accent-derived text. */
+#entry:selected {
+  border: none;
+  background-color: rgba({{rgb:color.surface1}}, {{ui.alpha_hover}});
+  background-image: none;
+}
+
+#entry:selected #text {
+  color: @mauve;
+}
+
+#entry:drop(active) {
+  background-color: rgba({{rgb:derived.accent.wofi_border}}, {{ui.alpha_window}});
+}
+
+/* Paint the background once on the rounded body; nested widgets stay transparent. */
+window {
+  background-color: transparent;
+  background-image: none;
+}
+
+#outer-box {
+  background-color: @base;
+  background-image: none;
+}
+
+#inner-box,
+#scroll,
+#entry {
+  background-color: transparent;
+  background-image: none;
+}

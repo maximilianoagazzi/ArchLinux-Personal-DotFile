@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+"""Classify a click against Waybar's Apps and Arch buttons using AT-SPI.
+
+The Waybar layout changes when modules are added or removed, so this script
+never uses fixed screen coordinates.  It reads the live accessible tree and
+returns one of: apps, arch, waybar, outside, unknown.
+
+The lookup is deliberately narrow (application -> frame -> bar -> modules-left)
+and uses low-level D-Bus calls without per-object introspection.  It therefore
+finishes in a few tens of milliseconds even though it runs only on a click.
+
+Usage:
+    waybar-button-hit --at X Y
+    waybar-button-hit --json
+"""
+
+import json
+import re
+import subprocess
+import sys
+
+import dbus
+
+REGISTRY = "org.a11y.atspi.Registry"
+REGISTRY_ROOT = "/org/a11y/atspi/accessible/root"
+ACCESSIBLE = "org.a11y.atspi.Accessible"
+PROPERTIES = "org.freedesktop.DBus.Properties"
+COMPONENT = "org.a11y.atspi.Component"
+HYPRCTL = "/usr/bin/hyprctl"
+WAYBAR_STYLE = "/home/maxi/.config/waybar/style.css"
+
+
+def image_module_gap():
+    """Read the shared CSS gap so click rectangles exclude visual whitespace."""
+    try:
+        with open(WAYBAR_STYLE, encoding="utf-8") as style_file:
+            css = style_file.read()
+        block = re.search(r"#image\s*\{([^}]*)\}", css, re.S)
+        value = re.search(r"\bmargin-right\s*:\s*(\d+(?:\.\d+)?)px", block.group(1))
+        return round(float(value.group(1))) if value else 0
+    except (OSError, AttributeError, ValueError):
+        return 0
+
+
+class A11yBus:
+    def __init__(self):
+        self.session = dbus.SessionBus()
+        bus_obj = self.session.get_object("org.a11y.Bus", "/org/a11y/bus")
+        address = bus_obj.GetAddress(dbus_interface="org.a11y.Bus")
+        self.bus = dbus.bus.BusConnection(address)
+
+    def call(self, dest, path, interface, method, signature="", args=()):
+        try:
+            reply = self.bus.call_blocking(
+                dest,
+                path,
+                interface,
+                method,
+                signature,
+                args,
+                timeout=0.7,
+            )
+        except Exception:
+            return None
+        return reply
+
+    def props(self, dest, path):
+        try:
+            reply = self.bus.call_blocking(
+                dest,
+                path,
+                PROPERTIES,
+                "GetAll",
+                "s",
+                (ACCESSIBLE,),
+                timeout=0.7,
+            )
+        except Exception:
+            return {}
+        return reply or {}
+
+    def children(self, dest, path):
+        refs = self.call(dest, path, ACCESSIBLE, "GetChildren")
+        if not refs:
+            return []
+        result = []
+        for ref in refs:
+            try:
+                result.append((str(ref[0]), str(ref[1])))
+            except (IndexError, TypeError):
+                continue
+        return result
+
+    def role(self, dest, path):
+        value = self.call(dest, path, ACCESSIBLE, "GetRoleName")
+        return str(value) if value is not None else ""
+
+    def extents(self, dest, path):
+        value = self.call(dest, path, COMPONENT, "GetExtents", "u", (0,))
+        if value is None:
+            return None
+        try:
+            x, y, width, height = (int(part) for part in value)
+        except (TypeError, ValueError):
+            return None
+        if x <= -100000 or y <= -100000 or width <= 0 or height <= 0:
+            return None
+        return [x, y, width, height]
+
+    def waybar_apps(self):
+        refs = self.call(REGISTRY, REGISTRY_ROOT, ACCESSIBLE, "GetChildren")
+        applications = []
+        for ref in refs or []:
+            try:
+                dest, path = str(ref[0]), str(ref[1])
+            except (IndexError, TypeError):
+                continue
+            props = self.props(dest, path)
+            if str(props.get("Name", "")) == "waybar":
+                applications.append((dest, path))
+        return applications
+
+
+def module_container(a11y, dest, parent_path, leftmost):
+    candidates = []
+    for child_dest, child_path in a11y.children(dest, parent_path):
+        role = a11y.role(child_dest, child_path)
+        if role not in ("filler", "panel", "box"):
+            continue
+        rect = a11y.extents(child_dest, child_path)
+        if rect is None:
+            continue
+        candidates.append((child_dest, child_path, rect))
+    if not candidates:
+        return None
+    if leftmost:
+        return min(candidates, key=lambda item: item[2][0])
+    return max(candidates, key=lambda item: item[2][0])
+
+
+def find_geometry():
+    a11y = A11yBus()
+    image_gap = image_module_gap()
+
+    for app_dest, app_path in a11y.waybar_apps():
+        frame = None
+        for child_dest, child_path in a11y.children(app_dest, app_path):
+            if a11y.role(child_dest, child_path) == "frame":
+                rect = a11y.extents(child_dest, child_path)
+                if rect is not None:
+                    frame = (child_dest, child_path, rect)
+                    break
+        if not frame:
+            continue
+
+        dest, frame_path, frame_rect = frame
+        bar = module_container(a11y, dest, frame_path, leftmost=False)
+        if not bar:
+            continue
+        left = module_container(a11y, dest, bar[1], leftmost=True)
+        if not left:
+            continue
+
+        candidates = {"apps": [], "arch": [], "image_panels": []}
+        groups = []
+        for child_dest, child_path in a11y.children(dest, left[1]):
+            role = a11y.role(child_dest, child_path)
+            if role not in ("filler", "panel", "box"):
+                continue
+            rect = a11y.extents(child_dest, child_path)
+            if rect is not None:
+                groups.append((child_dest, child_path, rect))
+        groups.sort(key=lambda item: item[2][0])
+
+        def walk(node_dest, node_path, ancestors, depth):
+            if depth > 8:
+                return False
+            role = a11y.role(node_dest, node_path)
+            rect = None
+            name = ""
+            if role in ("label", "icon", "panel", "fill", "filler"):
+                rect = a11y.extents(node_dest, node_path)
+            if role == "label":
+                props = a11y.props(node_dest, node_path)
+                name = str(props.get("Name", ""))
+
+            if role == "label" and name == "Apps" and rect:
+                clickable = rect
+                for ancestor_role, ancestor_rect in reversed(ancestors):
+                    if ancestor_role == "panel" and ancestor_rect:
+                        clickable = ancestor_rect
+                        break
+                candidates["apps"].append(clickable)
+
+            if role == "icon" and rect:
+                for ancestor_role, ancestor_rect in reversed(ancestors):
+                    if ancestor_role == "panel" and ancestor_rect:
+                        if ancestor_rect[2] <= 80 and ancestor_rect[3] <= 40:
+                            clickable_rect = [
+                                ancestor_rect[0], ancestor_rect[1],
+                                max(1, ancestor_rect[2] - image_gap),
+                                ancestor_rect[3],
+                            ]
+                            candidates["arch"].append(clickable_rect)
+                            if clickable_rect not in candidates["image_panels"]:
+                                candidates["image_panels"].append(clickable_rect)
+                        break
+
+            if candidates["apps"] and candidates["arch"]:
+                return True
+            if len(candidates["image_panels"]) >= 2 and candidates["arch"]:
+                return True
+
+            next_ancestors = ancestors + [(role, rect)]
+            for child_dest, child_path in a11y.children(node_dest, node_path):
+                if walk(child_dest, child_path, next_ancestors, depth + 1):
+                    return True
+            return False
+
+        # The first (leftmost) group contains Arch + Apps; later groups in
+        # modules-left are unrelated capsules and need not be traversed.
+        for group_dest, group_path, _group_rect in groups:
+            walk(group_dest, group_path, [], 0)
+            if (candidates["apps"] and candidates["arch"]) \
+                    or (len(candidates["image_panels"]) >= 2 and candidates["arch"]):
+                break
+
+        image_panels = sorted(candidates["image_panels"], key=lambda rect: rect[0])
+        apps = candidates["apps"][0] if candidates["apps"] else (
+            image_panels[1] if len(image_panels) >= 2 else None
+        )
+        arch_candidates = []
+        for rect in candidates["arch"]:
+            if apps and rect[0] < apps[0] and rect[1] < apps[1] + apps[3]:
+                arch_candidates.append(rect)
+        arch = (
+            max(arch_candidates, key=lambda rect: rect[0])
+            if arch_candidates
+            else (image_panels[0] if image_panels else
+                  (candidates["arch"][0] if candidates["arch"] else None))
+        )
+        return {"waybar": frame_rect, "apps": apps, "arch": arch}
+
+    return {"waybar": None, "apps": None, "arch": None}
+
+
+def inside(rect, x, y):
+    return bool(
+        rect
+        and rect[0] <= x < rect[0] + rect[2]
+        and rect[1] <= y < rect[1] + rect[3]
+    )
+
+
+def cursor_position():
+    try:
+        output = subprocess.check_output(
+            [HYPRCTL, "cursorpos"], text=True, timeout=2
+        )
+    except Exception:
+        return None
+    match = re.fullmatch(r"\s*(-?\d+)\s*,\s*(-?\d+)\s*", output)
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
+def main(argv):
+    json_output = "--json" in argv
+    point = None
+    if "--at" in argv:
+        try:
+            index = argv.index("--at")
+            first = argv[index + 1]
+            if "," in first:
+                # Hyprland's cursorpos format is "x, y"; accept it directly.
+                match = re.fullmatch(r"\s*(-?\d+)\s*,\s*(-?\d+)\s*", first)
+                if not match:
+                    return 2
+                point = (int(match.group(1)), int(match.group(2)))
+            else:
+                point = (int(first), int(argv[index + 2]))
+        except (ValueError, IndexError):
+            return 2
+
+    try:
+        geometry = find_geometry()
+    except Exception:
+        if json_output:
+            print(json.dumps({"error": "at-spi-unavailable"}))
+        else:
+            print("unknown")
+        return 0
+
+    if json_output:
+        print(json.dumps(geometry, sort_keys=True))
+        return 0
+
+    if point is None:
+        point = cursor_position()
+    if point is None:
+        print("unknown")
+        return 0
+
+    x, y = point
+    if inside(geometry["apps"], x, y):
+        print("apps")
+    elif inside(geometry["arch"], x, y):
+        print("arch")
+    elif inside(geometry["waybar"], x, y):
+        print("waybar")
+    else:
+        print("outside")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

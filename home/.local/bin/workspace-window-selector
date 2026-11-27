@@ -1,0 +1,457 @@
+#!/usr/bin/env python3
+"""Select a current-workspace Hyprland window through the GTK selector UI."""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import shutil
+
+HYPRCTL = os.environ.get("WORKSPACE_SELECTOR_HYPRCTL", "/usr/bin/hyprctl")
+TOGGLE = os.environ.get("WORKSPACE_SELECTOR_TOGGLE", "/home/maxi/.local/bin/waybar-window-toggle")
+UI_SCRIPT = Path.home() / ".local/bin/workspace-window-selector-ui"
+SELECTOR_LOCK = "workspace-window-selector.lock"
+SPECIAL = "special:minimized"
+ADDRESS_RE = re.compile(r"^0x[0-9a-fA-F]+$")
+# Edit these deliberately narrow patterns to hide obvious transient windows only.
+POPUP_TITLE_PATTERNS = (r"\b(dialog|popup|tooltip|notification|file chooser)\b",)
+POPUP_CLASS_PATTERNS: tuple[str, ...] = ()
+ICON_BY_CLASS = {
+    "firefox": "", "librewolf": "", "chromium": "", "google-chrome": "",
+    "org.kde.kcalc": "", "steam": "", "foot": "",
+}
+GENERIC_ICON = "▣"
+PAUSE_SECONDS = 2.0
+
+
+def hypr_json(*args):
+    result = subprocess.run([HYPRCTL, *args, "-j"], check=True, capture_output=True, text=True, timeout=3)
+    return json.loads(result.stdout)
+
+
+def active_workspace_id(workspace):
+    return workspace.get("id") if isinstance(workspace, dict) else None
+
+
+def full_state(client):
+    value = client.get("fullscreen", 0)
+    if isinstance(value, bool):
+        return 2 if value else 0
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def mode_for(client, record=None):
+    ws = client.get("workspace") or {}
+    if ws.get("name") == SPECIAL and record:
+        saved = record.get("mode")
+        if saved == "fullscreen":
+            return "fullscreen"
+        if saved == "maximize":
+            return "maximize"
+        if saved == "none":
+            return "float" if record.get("floating") else "tile"
+        # Backward-compatible entries made before mode was stored.
+        return "float" if record.get("floating") else "tile"
+    fs = full_state(client)
+    if fs == 2:
+        return "fullscreen"
+    if fs == 1:
+        return "maximize"
+    return "float" if client.get("floating") else "tile"
+
+
+def minimized_records():
+    root = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state")))
+    state_path = root / "waybar-window-toggle" / "minimized.json"
+    # Match waybar-window-toggle.state_paths(): same directory, same file named "lock".
+    lock_path = state_path.parent / "lock"
+    try:
+        with lock_path.open("a+") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_SH)
+            return json.loads(state_path.read_text(encoding="utf-8")).get("minimized", {})
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def is_evident_popup(client):
+    title = str(client.get("title", ""))
+    klass = str(client.get("initialClass", client.get("class", "")))
+    if any(re.search(pattern, title, re.IGNORECASE) for pattern in POPUP_TITLE_PATTERNS):
+        return True
+    if any(re.search(pattern, klass, re.IGNORECASE) for pattern in POPUP_CLASS_PATTERNS):
+        return True
+    # Honor explicit transient metadata only when a compositor/plugin supplies it.
+    return any(client.get(key) not in (None, False, 0, "", [], {})
+               for key in ("modal", "transient", "isTransient", "parent", "transientFor"))
+
+
+def rows_for(clients, workspace, records):
+    wid = active_workspace_id(workspace)
+    rows = []
+    for client in clients:
+        address = client.get("address", "")
+        if not ADDRESS_RE.fullmatch(address) or not client.get("mapped", True) or is_evident_popup(client):
+            continue
+        ws = client.get("workspace") or {}
+        record = records.get(address)
+        minimized = ws.get("name") == SPECIAL and record is not None and record.get("workspace_id") == wid
+        in_workspace = ws.get("id") == wid
+        if not minimized and not in_workspace:
+            continue
+        if ws.get("name") == SPECIAL and not minimized:
+            continue
+        mode = mode_for(client, record if minimized else None)
+        label = {"tile": "mosaico", "float": "ventana", "maximize": "maximizada", "fullscreen": "pantalla completa"}[mode]
+        if minimized:
+            label = "minimizada · " + label
+        if client.get("pinned"):
+            label += " · PINNED"
+        klass = str(client.get("initialClass") or client.get("class") or "Aplicación")
+        title = str(client.get("title") or client.get("initialTitle") or "(sin título)")
+        icon = ICON_BY_CLASS.get(klass.lower(), GENERIC_ICON)
+        display = f"{icon}  {klass} — {title}  [{label}]"
+        rows.append({"address": address, "client": client, "record": record if minimized else None,
+                     "mode": mode, "minimized": minimized, "pinned": bool(client.get("pinned")),
+                     "display": display, "display_name": klass})
+    rows.sort(key=lambda row: int(row["address"], 16))
+    # Keep output rows unique without exposing the compositor address.
+    used = set()
+    seen = {}
+    for row in rows:
+        base = row["display"]
+        seen[base] = seen.get(base, 0) + 1
+        candidate = base if seen[base] == 1 else f"{base} · {seen[base]}"
+        suffix = seen[base]
+        while candidate in used:
+            suffix += 1
+            candidate = f"{base} · {suffix}"
+        row["display"] = candidate
+        if candidate != base:
+            row["display_name"] = f"{row['display_name']} · {suffix}"
+        used.add(candidate)
+    return rows
+
+
+def ui_payload(rows):
+    """Adapt existing selector rows to the installed GTK UI's JSON stdin protocol."""
+    mode_labels = {"tile": "mosaico", "float": "ventana",
+                   "maximize": "maximizada", "fullscreen": "pantalla completa"}
+    payload = []
+    for row in rows:
+        client = row["client"]
+        klass = str(client.get("initialClass") or client.get("class") or "Aplicación")
+        payload.append({
+            "address": row["address"],
+            "class": str(client.get("class") or klass),
+            "initial_class": str(client.get("initialClass") or ""),
+            "app_id": str(client.get("class") or client.get("initialClass") or ""),
+            "display_name": row.get("display_name") or klass,
+            "title": str(client.get("title") or client.get("initialTitle") or "(sin título)"),
+            "mode_label": mode_labels[row["mode"]],
+            "minimized": bool(row["minimized"]),
+            "pinned": bool(row["pinned"]),
+        })
+    return payload
+
+
+def choose_with_ui(rows):
+    """Return a validated selected address; empty output/errors mean safe cancel."""
+    if not rows:
+        return None
+    valid_addresses = {row["address"] for row in rows}
+    try:
+        proc = subprocess.run([str(UI_SCRIPT)], input=json.dumps(ui_payload(rows), ensure_ascii=False) + "\n",
+                              capture_output=True, text=True)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"workspace-window-selector: no se pudo abrir la UI: {error}", file=sys.stderr)
+        return None
+    if proc.returncode != 0:
+        detail = proc.stderr.strip()
+        if detail:
+            print(detail, file=sys.stderr)
+        return None
+    selected = proc.stdout.strip().splitlines()
+    if not selected:
+        return None
+    if selected[0] not in valid_addresses:
+        print("workspace-window-selector: la UI devolvió una dirección desconocida; cancelado",
+              file=sys.stderr)
+        return None
+    return selected[0]
+
+
+def plan_actions(selected, rows, clients, workspace):
+    """Build the confirmed-action plan; pinned selection is focus/restore only."""
+    ops = []
+    if selected["minimized"]:
+        ops.append(("restore", selected["address"]))
+    if selected["pinned"]:
+        ops.append(("focus", selected["address"]))
+        return ops
+
+    wid = active_workspace_id(workspace)
+    for client in clients:
+        if client.get("pinned") or client.get("address") == selected["address"]:
+            continue
+        ws = client.get("workspace") or {}
+        if ws.get("id") != wid:
+            continue
+        mode = mode_for(client)
+        should_minimize = (
+            selected["mode"] == "tile" and mode in {"float", "maximize", "fullscreen"}
+        ) or (
+            selected["mode"] in {"float", "maximize"} and mode == "fullscreen"
+        )
+        if should_minimize:
+            ops.append(("minimize", client["address"]))
+
+    if selected["mode"] in {"float", "maximize", "fullscreen"}:
+        ops.append(("zorder", selected["address"]))
+    ops.append(("focus", selected["address"]))
+    return ops
+
+
+def pause_memory():
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+    runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
+    marker = runtime / "window-mode-memory.pause"
+    temp = marker.with_name(marker.name + f".{os.getpid()}.tmp")
+    temp.write_text(f"{time.time() + PAUSE_SECONDS:.6f}\n", encoding="ascii")
+    os.chmod(temp, 0o600)
+    os.replace(temp, marker)
+
+
+def dispatch(address, operation):
+    pause_memory()
+    selector = f"address:{address}"
+    if operation == "zorder":
+        lua = f'hl.dsp.window.alter_zorder({{mode="top",window="{selector}"}})'
+        subprocess.run([HYPRCTL, "dispatch", lua], check=True, capture_output=True, text=True, timeout=3)
+    elif operation == "focus":
+        lua = f'hl.dsp.focus({{window="{selector}"}})'
+        subprocess.run([HYPRCTL, "dispatch", lua], check=True, capture_output=True, text=True, timeout=3)
+    elif operation in {"minimize", "restore"}:
+        subprocess.run([TOGGLE, operation, address], check=True, timeout=10)
+    else:
+        raise ValueError(f"operación desconocida: {operation}")
+
+
+def runtime_dir():
+    return Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+
+
+def selector_lock():
+    """Acquire a nonblocking per-user instance lock; caller holds returned fd."""
+    root = runtime_dir()
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lock = (root / SELECTOR_LOCK).open("a+")
+    try:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.close()
+        return None
+    return lock
+
+
+def resolve_wofi():
+    override = os.environ.get("WORKSPACE_SELECTOR_WOFI")
+    if override:
+        return shutil.which(override) or override
+    local = Path.home() / ".local/bin/wofi"
+    if local.is_file() and os.access(local, os.X_OK):
+        return str(local)
+    path = str(Path.home() / ".local/bin") + os.pathsep + os.environ.get("PATH", "")
+    return shutil.which("wofi", path=path) or "/usr/bin/wofi"
+
+
+def wofi_menu_lock():
+    """Use the same per-user runtime lock as wofi-open before setting its held flag."""
+    path = runtime_dir() / f"wofi-menu-{os.getuid()}.lock"
+    lock = path.open("a+")
+    try:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.close()
+        return None
+    lock.seek(0)
+    lock.truncate()
+    lock.write(f"{os.getpid()}\n")
+    lock.flush()
+    return lock
+
+
+def read_shell_values(path):
+    values = {}
+    try:
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
+            match = re.match(r"^\s*([A-Z][A-Z0-9_]*)=(.*)$", line)
+            if match:
+                values[match.group(1)] = match.group(2).strip().strip("\"'")
+    except OSError:
+        pass
+    return values
+
+
+def set_config_values(text, updates):
+    lines = text.splitlines()
+    remaining = dict(updates)
+    output = []
+    for line in lines:
+        match = re.match(r"^\s*([a-zA-Z0-9_-]+)\s*=", line)
+        key = match.group(1) if match else None
+        if key in remaining:
+            output.append(f"{key}={remaining.pop(key)}")
+        else:
+            output.append(line)
+    output.extend(f"{key}={value}" for key, value in remaining.items())
+    return "\n".join(output) + "\n"
+
+
+def wofi_config_text(count):
+    config_path = Path.home() / ".config/wofi/apps.conf"
+    text = config_path.read_text(encoding="utf-8")
+    position = read_shell_values(Path.home() / ".config/waybar/popup-position.conf")
+    top_or_bottom = position.get("WAYBAR_POSITION", "top")
+    yoffset = position.get("POPUP_YOFFSET", "0")
+    if top_or_bottom == "bottom" and position.get("POPUP_WOFI_BASE_MARGIN", "").isdigit():
+        yoffset = str(-int(position["POPUP_WOFI_BASE_MARGIN"]))
+    return set_config_values(text, {
+        "show": "dmenu", "mode": "dmenu", "location": position.get("POPUP_LOCATION", "top_left"),
+        "xoffset": position.get("POPUP_LEFT", "0"), "yoffset": yoffset,
+        "width": "720", "height": str(min(max(count, 1) * 54 + 80, 680)),
+        "lines": str(min(max(count, 1), 10)), "columns": "1", "prompt": "Ventanas",
+        "allow_markup": "false", "no_actions": "true", "insensitive": "true",
+        "allow_images": "true", "image_size": "24", "gtk_dark": "true",
+        "dynamic_lines": "false", "no_custom_entry": "true",
+        "dmenu-print_line_num": "false",
+    })
+
+
+def themed_style_text():
+    config = Path.home() / ".config/wofi/apps.css"
+    if not config.is_file():
+        config = Path.home() / ".local/state/theme/staging/wofi-apps.css"
+    style = config.read_text(encoding="utf-8")
+    palette = read_shell_values(Path.home() / ".config/palette/palette.conf")
+    for token, key in (("__PALETTE_BORDER_ACTIVE_START__", "PALETTE_BORDER_ACTIVE_START"),
+                       ("__PALETTE_BORDER_ACTIVE_END__", "PALETTE_BORDER_ACTIVE_END")):
+        value = palette.get(key)
+        if value and re.fullmatch(r"#[0-9A-Fa-f]{6}", value):
+            style = style.replace(token, value)
+    # Layout-only overrides. Colors/typography remain supplied by generated theme CSS.
+    tweak = Path(__file__).with_name("workspace-window-selector.css").read_text(encoding="utf-8")
+    return style + "\n\n" + tweak
+
+
+def choose_with_wofi(rows):
+    display_to_address = {row["display"]: row["address"] for row in rows}
+    menu_lock = wofi_menu_lock()
+    if menu_lock is None:
+        return None
+    try:
+        return _choose_with_wofi_locked(rows, display_to_address)
+    finally:
+        menu_lock.seek(0)
+        menu_lock.truncate()
+        menu_lock.flush()
+        fcntl.flock(menu_lock.fileno(), fcntl.LOCK_UN)
+        menu_lock.close()
+
+
+def _choose_with_wofi_locked(rows, display_to_address):
+    with tempfile.TemporaryDirectory(prefix="workspace-window-selector-", dir=runtime_dir()) as temp:
+        conf = Path(temp) / "wofi.conf"
+        style = Path(temp) / "wofi.css"
+        conf.write_text(wofi_config_text(len(rows)), encoding="utf-8")
+        style.write_text(themed_style_text(), encoding="utf-8")
+        env = dict(os.environ)
+        env["PATH"] = str(Path.home() / ".local/bin") + os.pathsep + env.get("PATH", "")
+        # Same wrapper mode and Wofi CLI shape as wofi-open -> wofi-apps-menu.
+        env["WOFI_APPS_LOCK_HELD"] = "1"
+        proc = subprocess.run([resolve_wofi(), "--conf", str(conf), "--style", str(style), "--show", "dmenu"],
+                              input="\n".join(row["display"] for row in rows) + "\n",
+                              capture_output=True, text=True, env=env)
+    if proc.returncode != 0:
+        return None
+    selected_text = proc.stdout.strip().splitlines()[0] if proc.stdout.strip() else ""
+    return display_to_address.get(selected_text)
+
+
+def run(args):
+    clients = hypr_json("clients")
+    workspace = hypr_json("activeworkspace")
+    records = minimized_records()
+    rows = rows_for(clients, workspace, records)
+    if args.list:
+        for row in rows:
+            print(row["display"])
+        return 0
+    if not rows:
+        return 0
+    if args.select:
+        selected_address = args.select
+    else:
+        selected_address = choose_with_ui(rows)
+    if selected_address is None:
+        return 0
+    # Revalidate after the menu, before any effect. A workspace/address race cancels.
+    now_workspace = hypr_json("activeworkspace")
+    now_clients = hypr_json("clients")
+    if active_workspace_id(now_workspace) != active_workspace_id(workspace):
+        print("workspace-window-selector: workspace cambió; cancelado", file=sys.stderr)
+        return 0
+    current = next((c for c in now_clients if c.get("address") == selected_address), None)
+    if current is None:
+        print("workspace-window-selector: address desapareció; cancelado", file=sys.stderr)
+        return 0
+    now_rows = rows_for(now_clients, now_workspace, minimized_records())
+    selected = next((r for r in now_rows if r["address"] == selected_address), None)
+    if selected is None:
+        print("workspace-window-selector: ventana salió del workspace/lista; cancelado", file=sys.stderr)
+        return 0
+    ops = plan_actions(selected, now_rows, now_clients, now_workspace)
+    if args.dry_run:
+        for operation, address in ops:
+            print(f"dry-run: {operation} {address}", file=sys.stderr)
+        return 0
+    for operation, address in ops:
+        dispatch(address, operation)
+    return 0
+
+
+def run_locked(args):
+    lock = selector_lock()
+    if lock is None:
+        return 0
+    try:
+        return run(args)
+    finally:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+        lock.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--list", action="store_true", help="imprimir filas y salir")
+    parser.add_argument("--dry-run", action="store_true", help="solo registrar acciones, sin dispatch")
+    parser.add_argument("--select", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    try:
+        return run_locked(args)
+    except (OSError, ValueError, subprocess.SubprocessError, json.JSONDecodeError) as error:
+        print(f"workspace-window-selector: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

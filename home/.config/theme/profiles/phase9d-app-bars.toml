@@ -1,0 +1,6 @@
+# Reference-only marker: this is no longer an apply-able profile.
+# Historical full 9d profile: see the 9e review bundle references/phase9d-app-bars-original.toml.
+# Permanent app bar colors have one source of truth: [hyprland.bar_overrides] in ../theme.toml.
+# Do not pass this file to `theme apply --config`; use normal `theme apply --only hyprland`.
+[profile]
+name = "phase9d-reference-only"

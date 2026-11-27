@@ -1,0 +1,13 @@
+#!/bin/sh
+# Hyprland-compatible screenshot fallback for Spectacle.
+set -eu
+pictures="$(xdg-user-dir PICTURES 2>/dev/null || true)"
+case "$pictures" in
+    ""|"$HOME"|"/") pictures="$HOME/Pictures" ;;
+esac
+outdir="$pictures/Screenshots"
+mkdir -p "$outdir"
+geometry="$(slurp)" || exit 0
+[ -n "$geometry" ] || exit 0
+file="$outdir/$(date +%Y-%m-%d_%H-%M-%S).png"
+grim -g "$geometry" "$file"

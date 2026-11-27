@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+deny() {
+    printf '%s\n' "$2" >&2
+    exit "$1"
+}
+
+[[ $# -eq 1 ]] || deny 2 'Solicitud inválida.'
+package=$1
+[[ "$package" =~ ^[A-Za-z0-9@._+-]+$ ]] || deny 2 'Nombre de paquete inválido.'
+[[ ${PKEXEC_UID:-} =~ ^[0-9]+$ ]] || deny 2 'No se pudo identificar al usuario que pidió la operación.'
+
+user_record=$(getent passwd "$PKEXEC_UID") || deny 2 'No se pudo encontrar la cuenta solicitante.'
+user_home=$(cut -d: -f6 <<<"$user_record")
+protected_file="$user_home/.config/wofi-apps/protected-packages.txt"
+default_protected_file=/usr/share/wofi-apps/protected-packages.txt
+[[ -r "$default_protected_file" ]] || deny 3 'No se encuentra la lista base de paquetes protegidos; operación cancelada.'
+[[ ! -e "$protected_file" || -r "$protected_file" ]] || deny 3 'No se puede leer la lista personal de paquetes protegidos; operación cancelada.'
+
+protected=()
+for list_file in "$default_protected_file" "$protected_file"; do
+    [[ -r "$list_file" ]] || continue
+    mapfile -t entries < <(sed -e 's/[[:space:]]*#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$list_file" | grep -v '^$' || true)
+    protected+=("${entries[@]}")
+done
+for name in "${protected[@]}"; do
+    [[ "$name" =~ ^[A-Za-z0-9@._+-]+$ ]] || deny 3 'La lista de protección contiene una entrada inválida.'
+done
+
+if printf '%s\n' "${protected[@]}" | grep -Fxq -- "$package"; then
+    deny 4 "El paquete $package está protegido."
+fi
+
+pacman -Q -- "$package" >/dev/null 2>&1 || deny 5 'Ese paquete ya no está instalado.'
+if [[ -e /var/lib/pacman/db.lck ]]; then
+    deny 6 'La base de datos de pacman está ocupada; no se quitó nada.'
+fi
+
+if ! simulation=$(pacman -Rsp --print-format '%n' -- "$package" 2>&1); then
+    deny 7 "No se pudo simular la operación; no se quitó nada. $simulation"
+fi
+if grep -Eq '^(::|error:)' <<<"$simulation"; then
+    deny 8 "Pacman informa un conflicto o dependencia; no se quitó nada. $simulation"
+fi
+
+mapfile -t planned < <(grep -E '^[A-Za-z0-9@._+-]+$' <<<"$simulation" | sort -u)
+[[ ${#planned[@]} -gt 0 ]] || deny 7 'La simulación no produjo una lista segura.'
+printf '%s\n' "${planned[@]}" | grep -Fxq -- "$package" || deny 7 'La simulación no incluye el paquete solicitado.'
+
+for name in "${planned[@]}"; do
+    if printf '%s\n' "${protected[@]}" | grep -Fxq -- "$name"; then
+        deny 9 "La simulación también retiraría el paquete protegido $name; no se quitó nada."
+    fi
+done
+
+if [[ -e /var/lib/pacman/db.lck ]]; then
+    deny 6 'La base de datos de pacman quedó ocupada antes de la operación; no se quitó nada.'
+fi
+
+if output=$(pacman -Rs --noconfirm -- "$package" 2>&1); then
+    printf '%s\n' "$output"
+    exit 0
+else
+    status=$?
+    printf '%s\n' "$output" >&2
+    if grep -qiE 'unable to lock database|could not lock database|base de datos.*bloquead|bloquear.*base de datos' <<<"$output"; then
+        exit 6
+    fi
+    exit "$status"
+fi

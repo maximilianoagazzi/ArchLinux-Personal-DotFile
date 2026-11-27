@@ -1,0 +1,38 @@
+# Maintainer: maxi (local package; based on Arch extra/wofi)
+pkgname=wofi-apps-fixed-header
+pkgver=1.5.3
+pkgrel=10
+pkgdesc='Wofi 1.5.3 Apps grid with themeable context menu and safe uninstall flow'
+arch=('x86_64')
+url='https://hg.sr.ht/~scoopta/wofi'
+license=('GPL-3.0-or-later')
+depends=('glibc' 'cairo' 'gdk-pixbuf2' 'glib2' 'gtk3' 'gtk-layer-shell' 'json-glib' 'pango' 'wayland')
+makedepends=('cairo' 'gdk-pixbuf2' 'glib2' 'gtk3' 'gtk-layer-shell' 'json-glib' 'meson' 'pango' 'wayland')
+source=("wofi-v${pkgver}.tar.gz::${url}/archive/v${pkgver}.tar.gz"
+        'wofi-apps-context-menu.patch')
+sha512sums=('59067d8ea080cde13ba4c278e5843e10300c9fd5e1a1445107f6045d01c23b2ceaf59cd3e0393c3d966553b04110c3ebb776b88df39885dd06620d3e49c8ffff' 'e5753294682372697de8f1c5fe315af48381926a31d6cf6d8005c9ff1efba5f44ecb65b853e643839484a2a6ceac18dc819b605c16d1bb46807bf72c308e3954')
+b2sums=('9d0d389a7ce6935c0800388b5e099f8ef7dbf154f67d0c022735382307efeafdf87ef12f1af9dc9ad78e06df78072b544ec987450d341f37980a54ee6ef9b871' '605267126dba3aa3af97e7adbefb4c47b48e9d4e4bde38523640063f7932fa0b2c350c7659af5cf258c1aa374c685702ccc53c6a5b2fa35c9a45ed0e814ca17d')
+
+prepare() {
+  cd "$srcdir/wofi-v$pkgver"
+  patch -p1 < "$srcdir/wofi-apps-context-menu.patch"
+}
+
+build() {
+  cd "$srcdir/wofi-v$pkgver"
+  arch-meson build
+  meson compile -C build
+}
+
+check() {
+  cd "$srcdir/wofi-v$pkgver"
+  meson test -C build --print-errorlogs
+}
+
+package() {
+  cd "$srcdir/wofi-v$pkgver"
+  install -Dm755 build/wofi "$pkgdir/usr/lib/wofi-apps/wofi"
+  install -Dm755 build/wofi-apps-context-menu "$pkgdir/usr/lib/wofi-apps/wofi-apps-context-menu"
+  install -Dm755 "$startdir/uninstall/wofi-apps-uninstall-root" "$pkgdir/usr/lib/wofi-apps/wofi-apps-uninstall-root"
+  install -Dm644 "$startdir/uninstall/protected-packages.txt" "$pkgdir/usr/share/wofi-apps/protected-packages.txt"
+}

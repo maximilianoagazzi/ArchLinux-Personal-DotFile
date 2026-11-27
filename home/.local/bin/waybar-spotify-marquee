@@ -1,0 +1,523 @@
+#!/usr/bin/env python3
+"""Continuous Spotify info module with a hover marquee.
+
+Waybar starts this in continuous mode.  It emits one JSON object per line.
+
+The horizontal rectangle used for hover detection comes from AT-SPI: the
+accessibility tree exposes the real on-screen allocation of the Spotify info
+label.  This stays correct when modules to the left change width, unlike a
+fixed x coordinate or a full-bar screenshot heuristic.
+
+Cursor position is read with `hyprctl cursorpos`.  With no long track no
+cursor polling is done at all.  With a long track the cursor is checked at a
+low rate until it reaches the bar; only while it is over the info label does
+the marquee emit animation frames.
+
+If the AT-SPI rectangle cannot be obtained, the module deliberately falls
+back to the normal (static, truncated by Waybar) text and does not animate.
+"""
+
+import json
+import re
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+
+import dbus
+
+BASE_SCRIPT = "/home/maxi/.local/bin/waybar-spotify"
+
+WINDOW = 21                 # matches max-length on the resting Waybar label
+FRAME_DELAY = 0.12          # seconds per one-character step
+END_PAUSE = 1.2             # pause on the last text window
+SEPARATOR = "   •   "       # gap between the end and the start of the loop
+
+INFO_REFRESH = 2.0          # how often to ask waybar-spotify for metadata
+GEOMETRY_REFRESH = 1.0      # re-read AT-SPI extents while a long track is up
+NO_PLAYER_POLL = 2.0
+SHORT_TEXT_POLL = 1.0
+LONG_TEXT_IDLE_POLL = 0.5   # pointer away from the bar
+AT_BAR_POLL = 0.15          # pointer on the bar but not over the info label
+
+REGISTRY = "org.a11y.atspi.Registry"
+REGISTRY_ROOT = "/org/a11y/atspi/accessible/root"
+ACCESSIBLE = "org.a11y.atspi.Accessible"
+PROPERTIES = "org.freedesktop.DBus.Properties"
+COMPONENT = "org.a11y.atspi.Component"
+
+
+@dataclass
+class Info:
+    text: str
+    tooltip: str
+
+
+def fetch_info():
+    """Read the same JSON that the existing info module used."""
+    try:
+        proc = subprocess.run(
+            [BASE_SCRIPT, "render", "info"],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+    raw = proc.stdout.strip()
+    if not raw:
+        return None
+
+    try:
+        data = json.loads(raw.splitlines()[-1])
+    except (ValueError, IndexError):
+        return None
+
+    text = " ".join(str(data.get("text", "")).split())
+    tooltip = str(data.get("tooltip", ""))
+    return Info(text, tooltip)
+
+
+def cursor_position():
+    try:
+        proc = subprocess.run(
+            ["hyprctl", "cursorpos"],
+            capture_output=True,
+            text=True,
+            timeout=1.0,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+    match = re.search(r"(-?\d+)\s*,\s*(-?\d+)", proc.stdout)
+    if not match:
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
+class A11yGeometry:
+    """Find and refresh the Spotify info label rectangle through AT-SPI."""
+
+    def __init__(self):
+        self.session = None
+        self.bus = None
+        self.dest = None
+        self.label_path = None
+        self.rect = None
+
+    def _connect(self):
+        try:
+            if self.session is None:
+                self.session = dbus.SessionBus()
+            obj = self.session.get_object("org.a11y.Bus", "/org/a11y/bus")
+            address = obj.GetAddress(dbus_interface="org.a11y.Bus")
+            self.bus = dbus.bus.BusConnection(address)
+            return True
+        except Exception:
+            self.bus = None
+            return False
+
+    def _drop(self):
+        self.bus = None
+        self.dest = None
+        self.label_path = None
+        self.rect = None
+
+    def _call(self, dest, path, interface, method, *args):
+        if self.bus is None:
+            return None
+        try:
+            obj = self.bus.get_object(dest, path)
+            return getattr(obj, method)(
+                *args, dbus_interface=interface, timeout=1.0
+            )
+        except Exception:
+            return None
+
+    def _props(self, dest, path):
+        if self.bus is None:
+            return None
+        try:
+            obj = self.bus.get_object(dest, path)
+            return obj.GetAll(
+                ACCESSIBLE,
+                dbus_interface=PROPERTIES,
+                timeout=1.0,
+            )
+        except Exception:
+            return None
+
+    def _children(self, dest, path):
+        refs = self._call(dest, path, ACCESSIBLE, "GetChildren")
+        if not refs:
+            return []
+        result = []
+        for ref in refs:
+            try:
+                result.append((str(ref[0]), str(ref[1])))
+            except (IndexError, TypeError):
+                continue
+        return result
+
+    def _role(self, dest, path):
+        role = self._call(dest, path, ACCESSIBLE, "GetRoleName")
+        return str(role) if role is not None else ""
+
+    def _extents(self, dest, path):
+        value = self._call(dest, path, COMPONENT, "GetExtents", 0)
+        if value is None:
+            return None
+        try:
+            x, y, width, height = (int(part) for part in value)
+        except (TypeError, ValueError):
+            return None
+
+        # Hidden GTK widgets are reported with INT_MIN coordinates.
+        if x <= -100000 or y <= -100000 or width <= 0 or height <= 0:
+            return None
+        return x, y, width, height
+
+    def _waybar_apps(self):
+        refs = self._call(REGISTRY, REGISTRY_ROOT, ACCESSIBLE, "GetChildren")
+        if not refs:
+            return []
+
+        apps = []
+        for ref in refs:
+            try:
+                dest, path = str(ref[0]), str(ref[1])
+            except (IndexError, TypeError):
+                continue
+            props = self._props(dest, path)
+            if props is None:
+                continue
+            if str(props.get("Name", "")) == "waybar":
+                apps.append((dest, path))
+        return apps
+
+    def _find_in_app(self, dest, root):
+        for frame_dest, frame_path in self._children(dest, root):
+            for bar_dest, bar_path in self._children(dest, frame_path):
+                if self._extents(dest, bar_path) is None:
+                    continue
+
+                containers = []
+                for child_dest, child_path in self._children(dest, bar_path):
+                    rect = self._extents(dest, child_path)
+                    if rect is None:
+                        continue
+                    role = self._role(dest, child_path)
+                    if role in ("filler", "panel", "box"):
+                        containers.append((child_dest, child_path, rect))
+
+                if not containers:
+                    continue
+
+                # modules-left is the leftmost filler.
+                left = min(containers, key=lambda item: item[2][0])
+                panels = []
+                for panel_dest, panel_path in self._children(dest, left[1]):
+                    rect = self._extents(dest, panel_path)
+                    if rect is None:
+                        continue
+                    role = self._role(dest, panel_path)
+                    if role in ("filler", "panel", "box"):
+                        panels.append((panel_dest, panel_path, rect))
+
+                if not panels:
+                    continue
+
+                # Spotify is the rightmost module in modules-left.  Its capsule
+                # is much wider than the Apps/workspace group, so a minimum
+                # width also keeps us from picking the left group.
+                panels.sort(key=lambda item: item[2][0], reverse=True)
+                for panel_dest, panel_path, panel_rect in panels:
+                    if panel_rect[2] < 200:
+                        continue
+
+                    labels = []
+
+                    def collect(node_dest, node_path, depth):
+                        if depth > 5:
+                            return
+                        role = self._role(node_dest, node_path)
+                        if role == "label":
+                            rect = self._extents(node_dest, node_path)
+                            if rect is not None:
+                                labels.append((node_dest, node_path, rect))
+                        for child_dest, child_path in self._children(
+                            node_dest, node_path
+                        ):
+                            collect(child_dest, child_path, depth + 1)
+
+                    collect(panel_dest, panel_path, 0)
+                    if not labels:
+                        continue
+
+                    # The info label is the widest label in the capsule;
+                    # the remaining labels are the small action glyphs.
+                    best = max(labels, key=lambda item: item[2][2])
+                    if best[2][2] < 100:
+                        continue
+                    return best
+
+        return None
+
+    def discover(self):
+        if self.bus is None and not self._connect():
+            return False
+
+        try:
+            for dest, root in self._waybar_apps():
+                found = self._find_in_app(dest, root)
+                if found is not None:
+                    self.dest = found[0]
+                    self.label_path = found[1]
+                    self.rect = found[2]
+                    return True
+        except Exception:
+            self._drop()
+            return False
+
+        self._drop()
+        return False
+
+    def refresh(self):
+        if self.bus is None or self.dest is None or self.label_path is None:
+            return self.discover()
+
+        rect = self._extents(self.dest, self.label_path)
+        if rect is None:
+            self.label_path = None
+            self.rect = None
+            return self.discover()
+
+        self.rect = rect
+        return True
+
+
+def emit(text, tooltip):
+    line = json.dumps(
+        {"text": text, "tooltip": tooltip},
+        ensure_ascii=False,
+    )
+    sys.stdout.write(line + "\n")
+    sys.stdout.flush()
+
+
+def main():
+    geometry = A11yGeometry()
+
+    info = None
+    text = ""
+    tooltip = ""
+    last_fetch = 0.0
+
+    scroll_text = ""
+    period = 0
+    end_start = 0
+    start = 0
+
+    animating = False
+    pause_done = False
+    pause_until = 0.0
+    next_frame_at = 0.0
+    force_emit = False
+
+    last_geometry_at = 0.0
+    last_at_bar = False
+    last_output = None
+
+    def output(value, tip):
+        nonlocal last_output
+        # Waybar's max-length limits the label request but does not truncate
+        # custom-module JSON text. Match the resting label to the marquee
+        # window explicitly, retaining one ellipsis for longer tracks.
+        if len(value) > WINDOW:
+            value = value[:WINDOW] + "…"
+        key = (value, tip)
+        if key == last_output:
+            return
+        emit(value, tip)
+        last_output = key
+
+    def reset(new_info):
+        nonlocal text, tooltip, scroll_text, period, end_start
+        nonlocal start, animating, pause_done, pause_until, next_frame_at
+        nonlocal force_emit, last_geometry_at
+
+        text = new_info.text
+        tooltip = new_info.tooltip
+        scroll_text = (text + SEPARATOR) * 2
+        period = len(text) + len(SEPARATOR)
+        end_start = max(0, len(text) - WINDOW)
+        start = 0
+        animating = False
+        pause_done = False
+        pause_until = 0.0
+        next_frame_at = 0.0
+        force_emit = True
+        last_geometry_at = 0.0
+
+    while True:
+        now = time.monotonic()
+
+        if info is None or now - last_fetch >= INFO_REFRESH:
+            new_info = fetch_info()
+            last_fetch = time.monotonic()
+
+            if new_info is None or not new_info.text:
+                output("", "")
+                info = None
+                text = ""
+                tooltip = ""
+                animating = False
+                start = 0
+                pause_done = False
+                pause_until = 0.0
+                next_frame_at = 0.0
+                force_emit = False
+                time.sleep(NO_PLAYER_POLL)
+                continue
+
+            if not text or new_info.text != text:
+                reset(new_info)
+            elif new_info.tooltip != tooltip:
+                tooltip = new_info.tooltip
+                force_emit = True
+
+            info = new_info
+
+        if not text:
+            output("", "")
+            time.sleep(NO_PLAYER_POLL)
+            continue
+
+        if len(text) <= WINDOW:
+            if force_emit or last_output != (text, tooltip):
+                output(text, tooltip)
+            force_emit = False
+            animating = False
+            start = 0
+            time.sleep(SHORT_TEXT_POLL)
+            continue
+
+        # Long title: it only animates if we have the exact AT-SPI rectangle.
+        if geometry.rect is None:
+            if not geometry.discover():
+                if force_emit or last_output != (text, tooltip):
+                    output(text, tooltip)
+                force_emit = False
+                animating = False
+                start = 0
+                time.sleep(1.0)
+                continue
+            last_geometry_at = time.monotonic()
+        elif now - last_geometry_at >= GEOMETRY_REFRESH:
+            if not geometry.refresh():
+                if force_emit or last_output != (text, tooltip):
+                    output(text, tooltip)
+                force_emit = False
+                animating = False
+                start = 0
+                time.sleep(1.0)
+                continue
+            last_geometry_at = time.monotonic()
+
+        position = cursor_position()
+        if position is None:
+            if animating or force_emit or last_output != (text, tooltip):
+                output(text, tooltip)
+            force_emit = False
+            animating = False
+            start = 0
+            pause_done = False
+            pause_until = 0.0
+            next_frame_at = 0.0
+            time.sleep(LONG_TEXT_IDLE_POLL)
+            continue
+
+        cursor_x, cursor_y = position
+        rect = geometry.rect
+        if rect is None:
+            if force_emit or last_output != (text, tooltip):
+                output(text, tooltip)
+            force_emit = False
+            animating = False
+            start = 0
+            time.sleep(1.0)
+            continue
+
+        label_x, label_y, label_width, label_height = rect
+        at_bar = label_y <= cursor_y < label_y + label_height
+
+        # On entering the bar, re-read the rectangle before deciding about x.
+        if at_bar and not last_at_bar:
+            geometry.refresh()
+            if geometry.rect is None:
+                if force_emit or last_output != (text, tooltip):
+                    output(text, tooltip)
+                force_emit = False
+                animating = False
+                start = 0
+                last_at_bar = at_bar
+                time.sleep(1.0)
+                continue
+            rect = geometry.rect
+            label_x, label_y, label_width, label_height = rect
+            last_geometry_at = time.monotonic()
+
+        hover = (
+            at_bar
+            and label_x <= cursor_x < label_x + label_width
+        )
+        last_at_bar = at_bar
+
+        if not hover:
+            if animating or force_emit or last_output != (text, tooltip):
+                output(text, tooltip)
+            force_emit = False
+            animating = False
+            start = 0
+            pause_done = False
+            pause_until = 0.0
+            next_frame_at = 0.0
+            time.sleep(AT_BAR_POLL if at_bar else LONG_TEXT_IDLE_POLL)
+            continue
+
+        if not animating:
+            animating = True
+            start = 0
+            pause_done = False
+            pause_until = 0.0
+            next_frame_at = 0.0
+
+        now = time.monotonic()
+        if now < pause_until:
+            time.sleep(min(0.1, pause_until - now))
+            continue
+        if now < next_frame_at:
+            time.sleep(min(0.05, next_frame_at - now))
+            continue
+
+        window = scroll_text[start:start + WINDOW]
+        output(window, tooltip)
+        force_emit = False
+
+        if start == end_start and not pause_done:
+            pause_done = True
+            pause_until = time.monotonic() + END_PAUSE
+
+        start += 1
+        if start >= period:
+            start = 0
+            pause_done = False
+        next_frame_at = time.monotonic() + FRAME_DELAY
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Launch Dolphin with the MochaPurple palette.
+# The KDE platform theme is not installed, so use the GTK3 platform theme that
+# is already available; GTK_THEME is scoped to this process only.
+exec env QT_QPA_PLATFORMTHEME=gtk3 GTK_THEME=MochaPurple /usr/bin/dolphin "$@"

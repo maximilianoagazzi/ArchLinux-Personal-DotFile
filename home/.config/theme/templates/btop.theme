@@ -1,0 +1,55 @@
+# Mocha Purple Neutral btop theme
+# Palette source: ~/.config/palette/palette.conf
+# No own background; btop inherits foot's near-black background with a subtle
+# violet cast. Purple accents remain restrained and text contrast stays high.
+
+theme[main_bg]="{{btop.background}}"
+theme[main_fg]="{{terminal.foreground}}"
+theme[title]="{{terminal.ansi_bright7}}"
+theme[hi_fg]="{{color.accent}}"
+theme[selected_bg]="{{terminal.selection}}"
+theme[selected_fg]="{{terminal.selection_text}}"
+theme[inactive_fg]="{{terminal.ansi_bright0}}"
+theme[proc_misc]="{{terminal.ansi_regular7}}"
+
+theme[cpu_box]="{{terminal.ansi_regular4}}"
+theme[mem_box]="{{terminal.ansi_regular5}}"
+theme[net_box]="{{terminal.ansi_regular6}}"
+theme[proc_box]="{{terminal.ansi_bright0}}"
+theme[div_line]="{{color.surface0}}"
+
+theme[temp_start]="{{terminal.ansi_regular2}}"
+theme[temp_mid]="{{terminal.ansi_regular3}}"
+theme[temp_end]="{{terminal.ansi_regular1}}"
+
+theme[cpu_start]="{{terminal.ansi_regular4}}"
+theme[cpu_mid]="{{color.accent}}"
+theme[cpu_end]="{{terminal.ansi_bright1}}"
+
+theme[free_start]="{{terminal.ansi_regular2}}"
+theme[free_mid]="{{color.accent}}"
+theme[free_end]="{{terminal.ansi_bright4}}"
+
+theme[cached_start]="{{terminal.ansi_regular5}}"
+theme[cached_mid]="{{terminal.ansi_bright3}}"
+theme[cached_end]="{{terminal.ansi_bright4}}"
+
+theme[available_start]="{{terminal.ansi_regular4}}"
+theme[available_mid]="{{color.accent}}"
+theme[available_end]="{{terminal.ansi_bright2}}"
+
+theme[used_start]="{{terminal.ansi_regular5}}"
+theme[used_mid]="{{color.accent}}"
+theme[used_end]="{{terminal.ansi_bright1}}"
+
+theme[download_start]="{{terminal.ansi_regular4}}"
+theme[download_mid]="{{color.accent}}"
+theme[download_end]="{{terminal.ansi_bright6}}"
+
+theme[upload_start]="{{terminal.ansi_regular6}}"
+theme[upload_mid]="{{color.accent}}"
+theme[upload_end]="{{terminal.ansi_bright5}}"
+
+theme[process_start]="{{terminal.ansi_regular2}}"
+theme[process_mid]="{{color.accent}}"
+theme[process_end]="{{terminal.ansi_regular1}}"

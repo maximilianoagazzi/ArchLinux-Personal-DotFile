@@ -1,0 +1,810 @@
+#!/usr/bin/python3
+"""Build a compact icon grid in Wofi dmenu mode and launch its selected app."""
+
+import configparser
+import hashlib
+import os
+import pathlib
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+
+def desktop_dirs():
+    data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+    data_dirs = os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")
+    return [data_home / "applications", *(Path(p) / "applications" for p in data_dirs if p)]
+
+
+def desktop_name(entry):
+    languages = []
+    languages.extend(os.environ.get("LANGUAGE", "").split(":"))
+    lang = os.environ.get("LANG", "").split(".", 1)[0].split("@", 1)[0]
+    if lang:
+        languages.extend((lang, lang.split("_", 1)[0]))
+    for language in dict.fromkeys(filter(None, languages)):
+        value = entry.get(f"Name[{language}]")
+        if value:
+            return value
+    return entry.get("Name", "")
+
+
+def get_apps():
+    by_id = {}
+    # Process lower-priority system directories first; user entries override them.
+    for app_dir in reversed(desktop_dirs()):
+        if not app_dir.is_dir():
+            continue
+        for path in app_dir.rglob("*.desktop"):
+            parser = configparser.ConfigParser(interpolation=None, strict=False)
+            parser.optionxform = str
+            try:
+                with path.open(encoding="utf-8", errors="replace") as source:
+                    parser.read_file(source)
+                entry = parser["Desktop Entry"]
+            except (OSError, KeyError, configparser.Error):
+                continue
+            desktop_id = path.relative_to(app_dir).as_posix().replace("/", "-")
+            if entry.get("Type", "Application") != "Application":
+                continue
+            if entry.getboolean("Hidden", fallback=False) or entry.getboolean("NoDisplay", fallback=False):
+                # A personal Hidden/NoDisplay override masks the lower-priority
+                # system entry with the same desktop ID; do not fall back to it.
+                by_id.pop(desktop_id, None)
+                continue
+            name = desktop_name(entry).strip()
+            if not name:
+                continue
+            try_exec = entry.get("TryExec", "")
+            if try_exec and not (Path(try_exec).is_file() or shutil_which(try_exec)):
+                continue
+            by_id[desktop_id] = {
+                "id": desktop_id,
+                "path": path,
+                "name": name,
+                "icon": entry.get("Icon", ""),
+                "categories": entry.get("Categories", ""),
+            }
+    return sorted(by_id.values(), key=lambda app: app["name"].casefold())
+
+
+def shutil_which(command):
+    from shutil import which
+
+    return which(command)
+
+
+ICON_SUFFIXES = {".png", ".svg", ".xpm", ".webp"}
+
+
+def icon_data_roots():
+    data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+    data_dirs = os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")
+    roots = [
+        Path.home() / ".icons",
+        data_home / "icons",
+        *(Path(path) / "icons" for path in data_dirs if path),
+    ]
+    unique = []
+    for root in roots:
+        if root.is_dir() and root not in unique:
+            unique.append(root)
+    return unique
+
+
+def active_icon_theme():
+    # Wofi is a GTK3 app, so its icon theme comes from the GTK settings.
+    for variable in ("GTK_ICON_THEME",):
+        value = os.environ.get(variable, "").strip()
+        if value:
+            return value
+    try:
+        result = subprocess.run(
+            ["gsettings", "get", "org.gnome.desktop.interface", "icon-theme"],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        value = result.stdout.strip().strip("'\"")
+        if result.returncode == 0 and value:
+            return value
+    except OSError:
+        pass
+    settings_path = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "gtk-3.0" / "settings.ini"
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    parser.optionxform = str
+    try:
+        parser.read(settings_path, encoding="utf-8")
+        value = parser.get("Settings", "gtk-icon-theme-name", fallback="").strip()
+        if value:
+            return value
+    except (OSError, configparser.Error):
+        pass
+    return "Adwaita"
+
+
+def theme_inherits(theme):
+    for root in icon_data_roots():
+        index_path = root / theme / "index.theme"
+        if not index_path.is_file():
+            continue
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        parser.optionxform = str
+        try:
+            parser.read(index_path, encoding="utf-8")
+            value = parser.get("Icon Theme", "Inherits", fallback="")
+        except (OSError, configparser.Error):
+            return []
+        return [name.strip() for name in value.split(",") if name.strip()]
+    return []
+
+
+def icon_theme_chain(theme):
+    chain = []
+    pending = [theme]
+    while pending:
+        name = pending.pop(0)
+        if not name or name in chain:
+            continue
+        chain.append(name)
+        pending.extend(theme_inherits(name))
+    if "hicolor" not in chain:
+        chain.append("hicolor")
+    return chain
+
+
+def icon_size_rank(path):
+    lower = str(path).lower()
+    if "/scalable/" in lower:
+        return 0
+    match = re.search(r"/(\d+)x(\d+)(?:@(\d+))?/", lower)
+    if not match:
+        return 32
+    actual_size = int(match.group(1)) * int(match.group(3) or 1)
+    return 1 + abs(actual_size - 64)
+
+
+def icon_category_rank(path):
+    lower = str(path).lower()
+    if "/apps/" in lower:
+        return 0
+    if "/legacy/" in lower:
+        return 1
+    if "/categories/" in lower:
+        return 2
+    if "/preferences/" in lower:
+        return 3
+    if "/mimetypes/" in lower or "/places/" in lower:
+        return 4
+    return 5
+
+
+def icon_index():
+    index = {}
+    theme_roots = icon_data_roots()
+    for theme_rank, theme in enumerate(icon_theme_chain(active_icon_theme())):
+        for root_rank, root in enumerate(theme_roots):
+            theme_root = root / theme
+            if not theme_root.is_dir():
+                continue
+            for directory, subdirs, filenames in os.walk(theme_root):
+                subdirs[:] = [d for d in subdirs if d not in {"cursors", "scalable-mimetypes"}]
+                for filename in filenames:
+                    stem, suffix = os.path.splitext(filename)
+                    if suffix.lower() not in ICON_SUFFIXES:
+                        continue
+                    path = Path(directory) / filename
+                    lower = str(path).lower()
+                    symbolic_rank = 1 if "/symbolic/" in lower else 0
+                    rank = (
+                        symbolic_rank,
+                        theme_rank,
+                        icon_category_rank(path),
+                        icon_size_rank(path),
+                        root_rank,
+                        len(str(path)),
+                    )
+                    index.setdefault(stem.casefold(), []).append((rank, path))
+
+    # Legacy applications and launchers often install only a pixmap.
+    for root in (Path("/usr/share/pixmaps"), Path("/usr/local/share/pixmaps")):
+        if not root.is_dir():
+            continue
+        for path in root.iterdir():
+            if not path.is_file() or path.suffix.lower() not in ICON_SUFFIXES:
+                continue
+            rank = (1, len(theme_roots) + 1, 5, 32, 0, len(str(path)))
+            index.setdefault(path.stem.casefold(), []).append((rank, path))
+    return index
+
+
+def icon_fallbacks(categories):
+    wanted = set(filter(None, categories.split(";")))
+    fallbacks = []
+    if "Game" in wanted:
+        fallbacks.append("applications-games")
+    if "WebBrowser" in wanted:
+        fallbacks.append("web-browser")
+    if "TerminalEmulator" in wanted:
+        fallbacks.extend(("utilities-terminal", "terminal"))
+    if "FileManager" in wanted:
+        fallbacks.append("system-file-manager")
+    if "Settings" in wanted:
+        fallbacks.append("preferences-system")
+    if "AudioVideo" in wanted:
+        fallbacks.append("multimedia-player")
+    if "Graphics" in wanted:
+        fallbacks.append("applications-graphics")
+    if "Office" in wanted:
+        fallbacks.append("x-office-document")
+    if "Development" in wanted:
+        fallbacks.append("applications-development")
+    if "System" in wanted or "Monitor" in wanted:
+        fallbacks.append("utilities-system-monitor")
+    return fallbacks
+
+
+def find_icon(icon, index, fallbacks=()):
+    raw = Path(icon).expanduser()
+    if raw.is_file():
+        return str(raw)
+    stem = raw.stem if raw.suffix.lower() in ICON_SUFFIXES else icon
+    names = [stem, *fallbacks, "application-x-executable", "application-default-icon"]
+    for name in dict.fromkeys(filter(None, names)):
+        choices = index.get(name.casefold(), [])
+        if choices:
+            return str(min(choices, key=lambda item: item[0])[1])
+    return ""
+
+
+def short_name(name):
+    fixed = {
+        "Mozilla Firefox": "Firefox",
+        "Configuración de red avanzada": "Red avanzada",
+        "Advanced Network Configuration": "Network Settings",
+        "Baldi's Basics Classic Remastered": "Baldi's Basics",
+    }
+    name = fixed.get(name, name)
+    if name in {"Calculator", "PDF Viewer", "Screenshots"}:
+        return name
+    if len(name) > 8 and name != "Task Manager":
+        name = name[:7].rstrip() + "…"
+    return name.replace(":", " ")
+
+
+def recent_state_path():
+    state_home = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")).expanduser()
+    return state_home / "wofi-apps" / "recent"
+
+
+def desktop_directory():
+    try:
+        result = subprocess.run(
+            ["xdg-user-dir", "DESKTOP"],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        value = result.stdout.strip()
+        if result.returncode == 0 and value:
+            return Path(value).expanduser()
+    except OSError:
+        pass
+
+    user_dirs = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "user-dirs.dirs"
+    try:
+        for line in user_dirs.read_text(encoding="utf-8").splitlines():
+            if not line.startswith("XDG_DESKTOP_DIR="):
+                continue
+            fields = shlex.split(line.split("=", 1)[1], posix=True)
+            if fields:
+                value = fields[0].replace("$HOME", str(Path.home()))
+                return Path(os.path.expandvars(value)).expanduser()
+    except (OSError, ValueError):
+        pass
+    return Path.home() / "Desktop"
+
+
+def add_to_desktop(app):
+    source = Path(app["path"])
+    name = app["name"]
+    try:
+        if not source.is_file() or source.suffix.lower() != ".desktop":
+            raise OSError("effective desktop entry is unavailable")
+        destination_dir = desktop_directory()
+        destination_dir.mkdir(parents=True, exist_ok=True)
+        destination = destination_dir / source.name
+        try:
+            fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            # Keep the existing desktop entry; never create a numbered duplicate
+            # or overwrite a user's desktop customization.
+            pass
+        else:
+            os.close(fd)
+            try:
+                shutil.copy2(source, destination)
+            except OSError:
+                destination.unlink(missing_ok=True)
+                raise
+        message = f"{name} añadida al escritorio"
+    except OSError as error:
+        print(f"Could not add desktop entry for {name}: {error}", file=sys.stderr)
+        message = f"No se pudo añadir {name} al escritorio"
+
+    try:
+        subprocess.run(
+            ["notify-send", message],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except OSError:
+        pass
+
+
+def write_recent_ids(ids):
+    path = recent_state_path()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".recent-", dir=path.parent, text=True)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            output.write("\n".join(ids) + ("\n" if ids else ""))
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+PROTECTED_PACKAGES_FILE = Path.home() / ".config/wofi-apps/protected-packages.txt"
+PROTECTED_PACKAGES_DEFAULT = Path("/usr/share/wofi-apps/protected-packages.txt")
+UNINSTALL_ROOT_HELPER = "/usr/lib/wofi-apps/wofi-apps-uninstall-root"
+PACKAGE_NAME_RE = re.compile(r"^[A-Za-z0-9@._+-]+$")
+_PACKAGE_OWNER_CACHE = {}
+_UNINSTALL_PLAN_CACHE = {}
+
+
+def protected_packages():
+    result = set()
+    paths = [path for path in (PROTECTED_PACKAGES_DEFAULT, PROTECTED_PACKAGES_FILE) if path.exists()]
+    if not paths:
+        return None
+    for path in paths:
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return None
+        for line in lines:
+            name = line.split("#", 1)[0].strip()
+            if not name:
+                continue
+            if not PACKAGE_NAME_RE.fullmatch(name):
+                return None
+            result.add(name)
+    return result
+
+
+def package_owner(path):
+    path = os.path.realpath(os.path.expanduser(str(path)))
+    if path in _PACKAGE_OWNER_CACHE:
+        return _PACKAGE_OWNER_CACHE[path]
+    try:
+        result = subprocess.run(
+            ["pacman", "-Qoq", "--", path], text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
+        )
+        owner = result.stdout.strip() if result.returncode == 0 else None
+    except OSError:
+        owner = None
+    _PACKAGE_OWNER_CACHE[path] = owner
+    return owner
+
+
+def _wrapper_target(path, depth=0):
+    if depth >= 4:
+        return None
+    try:
+        if not pathlib.Path(path).is_file() or pathlib.Path(path).stat().st_size > 128 * 1024:
+            return None
+        text = pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.startswith("exec "):
+            continue
+        try:
+            words = shlex.split(line[5:])
+        except ValueError:
+            continue
+        while words and words[0] == "env":
+            words.pop(0)
+            while words and ("=" in words[0] or words[0] in {"-u", "--unset"}):
+                if words[0] in {"-u", "--unset"} and len(words) > 1:
+                    del words[:2]
+                else:
+                    words.pop(0)
+        if not words:
+            continue
+        target = words[0]
+        resolved = target if os.path.isabs(target) else shutil.which(target)
+        if resolved:
+            owner = package_owner(resolved)
+            if owner:
+                return owner
+            return _wrapper_target(resolved, depth + 1)
+    return None
+
+
+def desktop_package(app):
+    """Return the installed pacman package for an entry, or None if ambiguous."""
+    source = str(app.get("path", ""))
+    owner = package_owner(source)
+    if owner:
+        return owner
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    parser.optionxform = str
+    try:
+        parser.read(source, encoding="utf-8")
+        entry = parser["Desktop Entry"]
+    except (OSError, KeyError, configparser.Error):
+        return None
+    command = entry.get("Exec", "").strip()
+    if "steam://" in command.casefold():
+        return None  # Steam-managed game; not a pacman package of its own.
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return None
+    if not words:
+        words = [entry.get("TryExec", "").strip()]
+    if words and pathlib.Path(words[0]).name == "env":
+        words.pop(0)
+        while words and ("=" in words[0] or words[0] in {"-u", "--unset"}):
+            if words[0] in {"-u", "--unset"} and len(words) > 1:
+                del words[:2]
+            else:
+                words.pop(0)
+    if words and words[0] in {"foot", "footclient"}:
+        try:
+            index = words.index("-e")
+            words = words[index + 1:]
+        except ValueError:
+            pass
+    if not words:
+        return None
+    executable = words[0]
+    resolved = executable if os.path.isabs(executable) else shutil.which(executable)
+    if resolved:
+        return package_owner(resolved) or _wrapper_target(resolved)
+    return None
+
+
+def uninstall_plan(app):
+    """Preflight the exact recursive pacman removal; fail closed on uncertainty."""
+    package = desktop_package(app)
+    if not package or not PACKAGE_NAME_RE.fullmatch(package):
+        return {"ok": False, "reason": "No se pudo asociar la entrada a un paquete pacman."}
+    if package in _UNINSTALL_PLAN_CACHE:
+        return _UNINSTALL_PLAN_CACHE[package]
+    protected = protected_packages()
+    if protected is None:
+        plan = {"ok": False, "reason": "No se puede leer la lista de paquetes protegidos."}
+    elif package in protected:
+        plan = {"ok": False, "reason": f"{package} está protegido."}
+    elif Path("/var/lib/pacman/db.lck").exists():
+        plan = {"ok": False, "reason": "La base de datos de pacman está ocupada."}
+    else:
+        try:
+            result = subprocess.run(
+                ["pacman", "-Rsp", "--print-format", "%n", "--", package],
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                check=False, timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            plan = {"ok": False, "reason": f"Falló la simulación de pacman: {error}"}
+        else:
+            output = result.stdout.splitlines()
+            if result.returncode != 0 or any(line.startswith(("::", "error:")) for line in output):
+                detail = " ".join(line.strip() for line in output if line.strip())
+                plan = {"ok": False, "reason": detail or "Pacman no pudo simular la retirada."}
+            else:
+                packages = sorted({line.strip() for line in output if PACKAGE_NAME_RE.fullmatch(line.strip())})
+                blocked = sorted(set(packages) & protected)
+                if not packages or package not in packages:
+                    plan = {"ok": False, "reason": "La simulación no produjo una lista válida."}
+                elif blocked:
+                    plan = {"ok": False, "reason": "La retirada afectaría paquetes protegidos: " + ", ".join(blocked)}
+                else:
+                    plan = {"ok": True, "package": package, "packages": packages}
+    _UNINSTALL_PLAN_CACHE[package] = plan
+    return plan
+
+
+def uninstall_eligible(app):
+    return bool(uninstall_plan(app).get("ok"))
+
+
+def uninstall_confirmation(app, plan):
+    package = plan["package"]
+    packages = plan["packages"]
+    additional = [name for name in packages if name != package]
+    summary = f"¿Desinstalar {app['name']} (paquete {package})?\n\n"
+    summary += f"Pacman retiraría {len(packages)} paquete(s) en total."
+    if additional:
+        summary += "\n\nDependencias que también se retirarían:\n" + ", ".join(additional)
+    if len(packages) > 10:
+        summary += "\n\nADVERTENCIA: la operación es grande; se pedirá una segunda confirmación."
+    confirm = run_confirmation_dialog(
+        "Confirmar desinstalación", "Desinstalar", "Cancelar", summary,
+    )
+    if confirm is not True:
+        return confirm
+    if len(packages) > 10:
+        warning = (
+            f"La operación retiraría {len(packages)} paquetes, incluido {package}. "
+            "¿Confirmas también la retirada de las dependencias enumeradas?"
+        )
+        confirm_large = run_confirmation_dialog(
+            "Confirmación adicional", "Sí, continuar", "Cancelar", warning,
+        )
+        if confirm_large is not True:
+            return confirm_large
+    return True
+
+
+def uninstall_log_path():
+    state_home = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
+    return state_home / "wofi-apps" / "uninstall.log"
+
+
+def log_uninstall_error(message):
+    """Append a timestamped, bounded diagnostic; never include app or package names."""
+    safe = " ".join(str(message).split()).replace("\x00", "")
+    safe = safe.replace(str(Path.home()), "~")[:500]
+    try:
+        path = uninstall_log_path()
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as log:
+            log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} confirmation-dialog-error: {safe or 'sin detalle'}\n")
+    except OSError:
+        pass
+
+
+def run_confirmation_dialog(title, ok_label, cancel_label, text):
+    helper = Path(os.environ.get(
+        "WOFI_GTK3_CONFIRMATION", Path.home() / ".local/libexec/wofi-apps/gtk3-confirmation"
+    ))
+    try:
+        result = subprocess.run(
+            [str(helper), title, ok_label, cancel_label, text],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False,
+        )
+    except OSError as error:
+        detail = f"No se pudo ejecutar el diálogo GTK3: {error.strerror or error.__class__.__name__}"
+        log_uninstall_error(detail)
+        subprocess.run(
+            ["notify-send", "No se pudo crear el cartel de confirmación", detail],
+            check=False,
+        )
+        return None
+    stderr = (result.stderr or "").strip()
+    if result.returncode not in (0, 1) or stderr or result.stdout.strip() not in {"yes", "no"}:
+        detail = stderr or f"El diálogo GTK3 terminó con código {result.returncode}."
+        log_uninstall_error(detail)
+        summary = " ".join(detail.split())[:400]
+        subprocess.run(
+            ["notify-send", "No se pudo crear el cartel de confirmación", summary],
+            check=False,
+        )
+        return None
+    return result.returncode == 0 and result.stdout.strip() == "yes"
+
+
+def remove_recent_id(app_id):
+    try:
+        current = recent_state_path().read_text(encoding="utf-8").splitlines()
+    except OSError:
+        current = []
+    write_recent_ids([item for item in current if item != app_id][:4])
+
+
+def matching_desktop_copy(app):
+    source = Path(app["path"])
+    try:
+        original = source.read_bytes()
+        destination = desktop_directory() / source.name
+        if destination.is_file() and destination.read_bytes() == original:
+            return destination, original
+    except OSError:
+        return None
+
+
+def remove_matching_desktop_copy(snapshot):
+    if snapshot is None:
+        return False
+    destination, original = snapshot
+    try:
+        if destination.is_file() and destination.read_bytes() == original:
+            destination.unlink()
+            return True
+    except OSError:
+        pass
+    return False
+
+
+def archive_and_remove_personal_entry(app):
+    source = Path(app.get("path", ""))
+    applications_dir = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "applications"
+    try:
+        if not source.is_file() or not source.resolve().is_relative_to(applications_dir.resolve()):
+            return False
+        archive_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "wofi-apps" / "removed-desktop-entries"
+        archive_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        archive = archive_root / f"{stamp}-{source.name}"
+        shutil.copy2(source, archive)
+        os.chmod(archive, 0o600)
+        source.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def request_uninstall(app):
+    plan = uninstall_plan(app)
+    if not plan.get("ok"):
+        subprocess.run(["notify-send", "Desinstalación bloqueada", plan.get("reason", "Sin detalles.")], check=False)
+        return
+    confirmation = uninstall_confirmation(app, plan)
+    if confirmation is None:
+        return
+    if not confirmation:
+        subprocess.run(["notify-send", "Desinstalación cancelada", app["name"]], check=False)
+        return
+    if not Path(UNINSTALL_ROOT_HELPER).is_file():
+        subprocess.run(["notify-send", "Desinstalación no disponible", "Falta el helper administrador del paquete Wofi."], check=False)
+        return
+    desktop_copy_snapshot = matching_desktop_copy(app)
+    try:
+        result = subprocess.run(
+            ["pkexec", UNINSTALL_ROOT_HELPER, plan["package"]],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+        )
+    except OSError as error:
+        subprocess.run(["notify-send", "No se pudo desinstalar",
+                        f"No se pudo iniciar pkexec: {error.strerror or error.__class__.__name__}"], check=False)
+        return
+    if result.returncode == 0:
+        remove_recent_id(app["id"])
+        desktop_copy = remove_matching_desktop_copy(desktop_copy_snapshot)
+        personal_entry = archive_and_remove_personal_entry(app)
+        detail = f"{app['name']} fue desinstalada correctamente. El menú se actualizará al abrirlo."
+        if desktop_copy:
+            detail += " Se quitó también su acceso directo del escritorio."
+        if personal_entry:
+            detail += " Se archivó y quitó su lanzador personal."
+        subprocess.run(["notify-send", "Desinstalación completada", detail], check=False)
+    elif "no authentication agent" in f"{result.stderr}\n{result.stdout}".lower() or \
+         "no polkit agent" in f"{result.stderr}\n{result.stdout}".lower():
+        subprocess.run(["notify-send", "No hay agente de autenticación activo",
+                        "Iniciá el agente Polkit y volvé a intentar."], check=False)
+    elif result.returncode in {126, 127}:
+        subprocess.run(["notify-send", "Desinstalación cancelada", "Se canceló la autenticación o la operación."], check=False)
+    else:
+        error = (result.stderr or result.stdout).strip().replace("\n", " ")
+        subprocess.run(["notify-send", "No se pudo desinstalar", error or f"Error {result.returncode}; no se cambió el menú."], check=False)
+
+
+def recent_apps(apps):
+    by_id = {app["id"]: app for app in apps}
+    try:
+        old = recent_state_path().read_text(encoding="utf-8").splitlines()
+    except OSError:
+        old = []
+    valid = list(dict.fromkeys(value.strip() for value in old if value.strip() in by_id))[:4]
+    if old != valid:
+        try:
+            write_recent_ids(valid)
+        except OSError as error:
+            print(f"Could not clean recent apps state: {error}", file=sys.stderr)
+    return [by_id[value] for value in valid]
+
+
+def main():
+    if len(sys.argv) != 5 or sys.argv[1] != "--conf" or sys.argv[3] != "--style":
+        print(f"Usage: {sys.argv[0]} --conf CONFIG --style CSS", file=sys.stderr)
+        return 2
+    config, style = sys.argv[2], sys.argv[4]
+    apps = get_apps()
+    icons = icon_index()
+    rows = []
+    recents = recent_apps(apps)
+
+    def format_app(app):
+        icon = find_icon(app["icon"], icons, icon_fallbacks(app["categories"]))
+        label = app["name"].replace(":", " ")
+        return f"img:{icon}:text:{label}" if icon else label
+
+    def marked_app(app, recent=False):
+        prefix = "__WOFI_RECENT_ITEM__" if recent else "__WOFI_APP_ITEM__"
+        uninstallable = "-u1" if uninstall_eligible(app) else "-u0"
+        return prefix + app["id"].encode("utf-8").hex() + uninstallable + "__" + format_app(app)
+
+    rows.extend((marked_app(app, True), app) for app in recents)
+    for app in apps:
+        rows.append((marked_app(app), app))
+
+    if not rows:
+        return 0
+
+    # dmenu-print_line_num returns the stable line index, not the image markup.
+    stamp = Path(f"/tmp/wofi-opened-at-{os.getuid()}")
+    fd, stamp_tmp = tempfile.mkstemp(prefix=stamp.name + ".", dir="/tmp", text=True)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="ascii") as out:
+            out.write(str(time.time_ns() // 1_000_000))
+        os.replace(stamp_tmp, stamp)
+        result = subprocess.run(
+            [os.environ.get("WOFI_APPS_BINARY", "wofi"), "--conf", config,
+             "--style", style, "--show", "dmenu"],
+            input="\n".join(row for row, _ in rows) + "\n",
+            text=True,
+            stdout=subprocess.PIPE,
+            check=False,
+        )
+    finally:
+        try:
+            os.unlink(stamp_tmp)
+        except FileNotFoundError:
+            pass
+        try:
+            stamp.unlink()
+        except FileNotFoundError:
+            pass
+
+    selection = result.stdout.strip().splitlines() if result.stdout else []
+    if result.returncode == 0 and selection:
+        add_prefix = "__WOFI_ADD_TO_DESKTOP__"
+        uninstall_prefix = "__WOFI_UNINSTALL__"
+        first = selection[0]
+        if first.startswith(add_prefix) and first[len(add_prefix):].isdigit():
+            index = int(first[len(add_prefix):])
+            if 0 <= index < len(rows) and rows[index][1] is not None:
+                add_to_desktop(rows[index][1])
+            return 0
+        if first.startswith(uninstall_prefix) and first[len(uninstall_prefix):].isdigit():
+            index = int(first[len(uninstall_prefix):])
+            if 0 <= index < len(rows) and rows[index][1] is not None:
+                request_uninstall(rows[index][1])
+            return 0
+        if first.isdigit():
+            index = int(first)
+            if 0 <= index < len(rows):
+                app = rows[index][1]
+                if app is not None:
+                    try:
+                        subprocess.Popen(["gio", "launch", str(app["path"])], start_new_session=True)
+                    except OSError:
+                        return 0
+                    write_recent_ids([app["id"], *[a["id"] for a in recents if a["id"] != app["id"]]][:4])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

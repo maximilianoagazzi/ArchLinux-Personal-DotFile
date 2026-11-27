@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Single-instance lock: the old wofi-locked wrapper used this same lock file.
+# It is taken here, in the foreground, so stdin is preserved and a second
+# rapid press exits silently instead of opening a second menu.
+runtime_dir=${XDG_RUNTIME_DIR:-/tmp}
+lock_file="$runtime_dir/wofi-menu-${UID}.lock"
+umask 077
+exec 9<>"$lock_file"
+flock -n 9 || exit 0
+: >"$lock_file"
+printf '%s\n' "$$" >&9
+
+tmp_input=
+cleanup() {
+  [[ -z "$tmp_input" ]] || rm -f "$tmp_input"
+  : >"$lock_file" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+# Menu dimensions live in one config file. The helper selects the service box
+# or the narrower action box according to the prompt.
+geometry="$HOME/.config/wofi/uuctl-menu.conf"
+if [[ ! -r "$geometry" ]]; then
+  printf 'uuctl-wofi-menu: missing geometry config: %s\n' "$geometry" >&2
+  exit 1
+fi
+# Keep both uuctl menus on the same generated placement contract as Apps and
+# the GTK panels; the geometry file carries only shared menu dimensions.
+position_config="$HOME/.config/waybar/popup-position.conf"
+if [[ ! -r "$position_config" ]]; then
+  printf 'uuctl-wofi-menu: missing position config: %s\n' "$position_config" >&2
+  exit 1
+fi
+# shellcheck source=/dev/null
+source "$position_config"
+# shellcheck source=/dev/null
+source "$geometry"
+[[ "$WAYBAR_POSITION" =~ ^(top|bottom)$ \
+   && "$POPUP_LOCATION" =~ ^(top_left|bottom_left)$ \
+   && "$POPUP_YOFFSET" =~ ^-?[0-9]+$ ]] || {
+  printf 'uuctl-wofi-menu: invalid shared popup position in %s\n' "$position_config" >&2
+  exit 1
+}
+case "$WAYBAR_POSITION:$POPUP_LOCATION" in
+  top:top_left|bottom:bottom_left) ;;
+  *) printf 'uuctl-wofi-menu: inconsistent shared popup position\n' >&2; exit 1 ;;
+esac
+[[ "$menu_location" == "$POPUP_LOCATION" \
+   && "$menu_xoffset" == "$POPUP_LEFT" ]] || {
+  printf 'uuctl-wofi-menu: generated menu geometry is stale; run theme apply --only waybar\n' >&2
+  exit 1
+}
+for var in menu_location menu_xoffset menu_yoffset \
+           menu_chrome_width menu_chrome_height \
+           service_width service_height \
+           action_width action_max_height action_row_height; do
+  if [[ -z "${!var:-}" ]]; then
+    printf 'uuctl-wofi-menu: %s is empty in %s\n' "$var" "$geometry" >&2
+    exit 1
+  fi
+done
+for var in menu_xoffset menu_chrome_width menu_chrome_height \
+           service_width service_height action_width action_max_height \
+           action_row_height; do
+  if [[ ! "${!var}" =~ ^[0-9]+$ ]]; then
+    printf 'uuctl-wofi-menu: %s must be a non-negative integer in %s\n' \
+      "$var" "$geometry" >&2
+    exit 1
+  fi
+done
+[[ "$menu_yoffset" =~ ^-?[0-9]+$ ]] || {
+  printf 'uuctl-wofi-menu: menu_yoffset must be a signed integer in %s\n' "$geometry" >&2
+  exit 1
+}
+if [[ "$WAYBAR_POSITION" == bottom ]]; then
+  [[ "${POPUP_WOFI_BASE_MARGIN:-}" =~ ^[0-9]+$ \
+     && "$menu_chrome_height" =~ ^[0-9]+$ ]] || {
+    printf 'uuctl-wofi-menu: missing generated bottom margin data\n' >&2; exit 1;
+  }
+  expected_yoffset=$((-(POPUP_WOFI_BASE_MARGIN + menu_chrome_height)))
+  [[ "$menu_yoffset" == "$expected_yoffset" ]] || {
+    printf 'uuctl-wofi-menu: stale bottom offset; run theme apply --only waybar\n' >&2; exit 1;
+  }
+else
+  [[ "$menu_yoffset" == "$POPUP_YOFFSET" ]] || {
+    printf 'uuctl-wofi-menu: stale top offset; run theme apply --only waybar\n' >&2; exit 1;
+  }
+fi
+if (( action_row_height == 0 )); then
+  printf 'uuctl-wofi-menu: action_row_height must be greater than zero\n' >&2
+  exit 1
+fi
+if (( service_width <= menu_chrome_width || service_height <= menu_chrome_height ||
+      action_width <= menu_chrome_width || action_max_height <= menu_chrome_height )); then
+  printf 'uuctl-wofi-menu: target sizes must be larger than menu chrome\n' >&2
+  exit 1
+fi
+case "$menu_location" in
+  top_left|top|top_right|left|center|right|bottom_left|bottom|bottom_right) ;;
+  *)
+    printf 'uuctl-wofi-menu: invalid menu_location in %s\n' "$geometry" >&2
+    exit 1
+    ;;
+esac
+
+if (( $# == 0 )); then
+  printf '%s\n' 'uuctl-wofi-menu: expected wofi arguments and a prompt' >&2
+  exit 1
+fi
+prompt=${!#}
+
+# Read the list once so the action menu can be sized from its real row count.
+# Remove only the empty placeholder rows that uuctl adds at the end of its list
+# (blank lines and a lone "()"); every real service/action is preserved.
+tmp_input=$(mktemp "${TMPDIR:-/tmp}/uuctl-menu-input-${UID}.XXXXXX")
+awk 'NF && $0 !~ /^[[:space:]]*\(\)[[:space:]]*$/' >"$tmp_input"
+rows=$(wc -l <"$tmp_input")
+(( rows > 0 )) || rows=1
+
+if [[ "$prompt" == "Select Service: "* ]]; then
+  # Fixed service box. If there are more units than fit, wofi scrolls the list.
+  width=$((service_width - menu_chrome_width))
+  height=$((service_height - menu_chrome_height))
+else
+  # Action box: width is fixed and height follows the number of rows, capped at
+  # action_max_height. Wofi adds its chrome to the requested height.
+  width=$((action_width - menu_chrome_width))
+  max_rows=$(( (action_max_height - menu_chrome_height) / action_row_height ))
+  (( max_rows > 0 )) || max_rows=1
+  if (( rows > max_rows )); then
+    height=$((action_max_height - menu_chrome_height))
+  else
+    height=$((rows * action_row_height))
+  fi
+fi
+
+# Then run stock wofi in dmenu mode with the themed uuctl stylesheet. No
+# WOFI_APPS_GRID, no recent cache and no Wofi Apps headers are involved.
+/usr/bin/wofi \
+  --dmenu \
+  --style "$HOME/.config/wofi/style.css" \
+  --width "$width" \
+  --height "$height" \
+  --location "$menu_location" \
+  --xoffset "$menu_xoffset" \
+  --yoffset "$menu_yoffset" \
+  --insensitive \
+  --no-actions \
+  --define allow_images=false \
+  --define allow_markup=false \
+  --define close_on_focus_loss=true \
+  "$@" <"$tmp_input"

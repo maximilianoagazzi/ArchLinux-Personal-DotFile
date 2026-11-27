@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -u
+
+# Run before Waybar at session start. Build one complete snapshot and the
+# global icon CSS (style 2), then start the Hyprland event listener.
+"$HOME/.local/bin/waybar-window-toggle" prepare >/dev/null || true
+"$HOME/.local/bin/waybar-window-toggle" daemon-start >/dev/null 2>&1 || true

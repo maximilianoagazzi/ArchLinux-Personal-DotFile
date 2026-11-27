@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+runtime_dir=${XDG_RUNTIME_DIR:-/tmp}
+lock_file="$runtime_dir/wofi-menu-${UID}.lock"
+control_file="$runtime_dir/wofi-menu-toggle-${UID}.lock"
+umask 077
+exec 8<>"$control_file"
+flock 8
+
+close_active_menu() {
+  local pid
+  pid=$(head -n 1 "$lock_file" 2>/dev/null || true)
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
+  kill -TERM "$pid" 2>/dev/null
+}
+
+exec 9<>"$lock_file"
+if ! flock -n 9; then
+  close_active_menu || true
+  exit 0
+fi
+flock -u 9
+
+# Do not pass the Apps control lock into the launcher/menu processes: they live
+# for the whole menu lifetime and would block the next toggle invocation.
+nohup /home/maxi/.local/bin/wofi-open 8>&- 9>&- >/dev/null 2>&1 </dev/null &
+# Keep Apps clicks serialized until the opener has acquired the menu lock.
+for _ in {1..100}; do
+  if ! flock -n 9; then
+    exit 0
+  fi
+  # The non-blocking probe acquires the lock when free; release it so the
+  # launcher can acquire it between polls.
+  flock -u 9
+  sleep 0.02
+done

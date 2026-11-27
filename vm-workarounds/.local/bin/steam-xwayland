@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Lanza Steam en un Xwayland privado sobre :4, usando SHM/software.
+# El satellite se inicia únicamente desde este lanzador; no hay autostart.
+set -u
+
+SATELLITE="$HOME/.local/bin/xwayland-satellite"
+XDISPLAY=":4"
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+PIDFILE="$RUNTIME_DIR/steam-xwayland-satellite.pid"
+LOCKFILE="$RUNTIME_DIR/steam-xwayland-satellite.lock"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/steam-xwayland"
+LOG="$STATE_DIR/satellite.log"
+
+mkdir -p "$STATE_DIR"
+
+log() {
+    printf '%s %s\n' "$(date -Is)" "$*" >> "$LOG"
+}
+
+x4_ready() {
+    command -v xprop >/dev/null 2>&1 || return 1
+    timeout 1 xprop -display "$XDISPLAY" -root -notype WM_NAME >/dev/null 2>&1
+}
+
+satellite_pid() {
+    [ -f "$PIDFILE" ] || return 1
+    local pid
+    pid=$(cat "$PIDFILE" 2>/dev/null) || return 1
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 1
+    tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'xwayland-satellite.*:4' || return 1
+    printf '%s\n' "$pid"
+}
+
+start_satellite() {
+    if [ ! -x "$SATELLITE" ]; then
+        log "ERROR: $SATELLITE no existe o no es ejecutable"
+        exit 1
+    fi
+
+    local pid
+    if pid=$(satellite_pid); then
+        for _ in $(seq 1 20); do
+            x4_ready && return 0
+            sleep 0.25
+        done
+        log "satellite PID $pid no responde en $XDISPLAY; reiniciando"
+        kill "$pid" 2>/dev/null || true
+        sleep 0.5
+        kill -9 "$pid" 2>/dev/null || true
+    fi
+
+    log "starting $SATELLITE $XDISPLAY"
+    XWAYLAND_NO_GLAMOR=1 setsid "$SATELLITE" "$XDISPLAY" >> "$LOG" 2>&1 &
+    pid=$!
+    printf '%s\n' "$pid" > "$PIDFILE"
+
+    for _ in $(seq 1 40); do
+        if x4_ready; then
+            local actual
+            actual=$(pgrep -f "^$SATELLITE $XDISPLAY$" 2>/dev/null | tail -n 1 || true)
+            [ -n "$actual" ] && pid=$actual
+            printf '%s\n' "$pid" > "$PIDFILE"
+            log "satellite ready PID $pid"
+            return 0
+        fi
+        sleep 0.25
+    done
+
+    log "ERROR: $XDISPLAY no respondió; ver $LOG"
+    return 1
+}
+
+if ! x4_ready; then
+    exec 9>"$LOCKFILE"
+    flock 9
+    if ! x4_ready; then
+        start_satellite || exit 1
+    fi
+    flock -u 9
+    exec 9>&-
+fi
+
+export DISPLAY="$XDISPLAY"
+export XWAYLAND_NO_GLAMOR=1
+export LIBGL_ALWAYS_SOFTWARE=1
+export GALLIUM_DRIVER=llvmpipe
+
+exec /usr/bin/steam "$@"

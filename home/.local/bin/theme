@@ -1,0 +1,1063 @@
+#!/usr/bin/env python3
+"""Gestiona el perfil visual sin aplicar nada fuera del alcance explícito."""
+from pathlib import Path
+from datetime import datetime
+import argparse
+import difflib
+import hashlib
+import json
+import os
+import re
+import signal
+import shutil
+import subprocess
+import sys
+import time
+import tomllib
+
+HOME = Path.home()
+PROJECT = HOME / ".config/theme"
+sys.path.insert(0, str(PROJECT))
+sys.dont_write_bytecode = True
+from theme_schema import (
+    LEGACY_ALIASES, derive_background_colors, normalize_color,
+    schema_conflicts, validate_schema,
+)
+
+STATE = HOME / ".local/state/theme"
+CONFIG = PROJECT / "theme.toml"
+GENERATOR = PROJECT / "generate.py"
+USER_PROFILES = PROJECT / "profiles/user"
+PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+PROFILE_APPLY_COMPONENTS = (
+    "foot", "hyprland", "dunst", "wofi", "wofi-apps", "waybar",
+    "power_panel", "user-panel", "desktop-icons", "wofi-context-menu",
+    "system-dialogs", "btop",
+)
+ALPHA_KEYS = {
+    "alpha_window": "ui.alpha_window", "alpha_hover": "ui.alpha_hover",
+    "alpha_border": "ui.alpha_border", "alpha_border_strong": "ui.alpha_border_strong",
+    "alpha_tooltip": "ui.alpha_tooltip", "alpha_input": "ui.alpha_input",
+    "terminal_alpha": "ui.alpha_terminal",
+}
+TARGETS = {
+    "hyprland": [("hyprland-theme.lua", HOME/".config/hypr/theme-generated.lua")],
+    "foot": [("foot.ini", HOME/".config/foot/foot.ini"),
+             ("foot-colors.ini", HOME/".config/palette/foot-colors.ini")],
+    "btop": [("btop.theme", HOME/".config/btop/themes/mocha-purple.theme")],
+    "dunst": [("dunstrc", HOME/".config/dunst/dunstrc")],
+    "wofi": [("wofi-style.css", HOME/".config/wofi/style.css"),
+             ("wofi-apps.css", HOME/".config/wofi/apps.css")],
+    "waybar": [("style.css", HOME/".config/waybar/style.css"),
+               ("mocha.css", HOME/".config/waybar/mocha.css"),
+               ("modules.json", HOME/".config/waybar/modules.json"),
+               ("taskbar-style.conf", HOME/".config/waybar/taskbar-style.conf"),
+               ("waybar-config.jsonc", HOME/".config/waybar/config"),
+               ("popup-position.conf", HOME/".config/waybar/popup-position.conf"),
+               ("uuctl-menu.conf", HOME/".config/wofi/uuctl-menu.conf")],
+    "power_panel": [("power-panel-style.css", HOME/".config/waybar/power-panel/style.css")],
+    "user-panel": [("user-panel.css", HOME/".config/waybar/user-panel/style.css")],
+    "desktop-icons": [("desktop-icons.css", HOME/".config/desktop-icons/style.css")],
+    "wofi-context-menu": [("wofi-context-menu.css", HOME/".config/wofi-apps/context-menu.css")],
+    "system-dialogs": [("system-dialogs.css", HOME/".config/palette/system-dialogs.css")],
+    "wofi-apps": [("wofi-apps.css", HOME/".config/wofi/apps.css")],
+    "wofi-style": [("wofi-style.css", HOME/".config/wofi/style.css")],
+}
+MIGRATED_COMPONENTS = ("foot", "hyprland", "btop", "wofi-context-menu", "system-dialogs", "desktop-icons", "wofi-apps", "dunst", "wofi-style", "waybar", "power_panel", "user-panel")
+COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+VERBOSE = False
+WARNED_CONFLICT_SIGNATURES = set()
+
+
+def stamp():
+    return datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_backup_checksums(root):
+    root = Path(root)
+    entries = []
+    for path in sorted(item for item in root.rglob("*") if item.is_file() and item.name != "SHA256SUMS"):
+        entries.append(f"{sha256_file(path)}  {path.relative_to(root).as_posix()}")
+    (root / "SHA256SUMS").write_text("\n".join(entries) + "\n", encoding="utf-8")
+
+
+def load_config(path=CONFIG):
+    with path.open("rb") as f:
+        return tomllib.load(f)
+
+
+def at(config, dotted):
+    value = config
+    for key in dotted.split("."):
+        if not isinstance(value, dict) or key not in value:
+            raise ValueError(f"variable desconocida: {dotted}")
+        value = value[key]
+    return value
+
+
+def validate(cfg):
+    validate_schema(cfg)
+    alpha_paths = ["ui.alpha_window", "ui.alpha_hover", "ui.alpha_border",
+                   "ui.alpha_border_strong", "ui.alpha_tooltip", "ui.alpha_input",
+                    "ui.alpha_terminal", "system_dialog.alpha", "system_dialog.entry_alpha",
+                   "system_dialog.button_alpha"]
+    for key in alpha_paths:
+        value = at(cfg, key)
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0.0 <= value <= 1.0:
+            raise ValueError(f"{key}: alpha debe ser número entre 0 y 1")
+    for section in ("waybar", "power_panel", "user_panel", "desktop_icons", "context_menu"):
+        for key, value in cfg.get(section, {}).items():
+            if isinstance(value, str) and value.lower() == "global":
+                continue
+            if key.endswith("alpha") and (not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value <= 1):
+                raise ValueError(f"{section}.{key}: alpha debe ser número entre 0 y 1")
+            if key.endswith("radius_px") and (not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value <= 128):
+                raise ValueError(f"{section}.{key}: radio fuera del rango 0–128")
+    if not isinstance(cfg.get("waybar", {}).get("border_enabled"), bool):
+        raise ValueError("waybar.border_enabled debe ser true/false")
+    if cfg["waybar"].get("icon_mode") not in ("multicolor", "mono"):
+        raise ValueError("waybar.icon_mode debe ser 'multicolor' o 'mono'")
+    if not isinstance(cfg["waybar"].get("mono_values", True), bool):
+        raise ValueError("waybar.mono_values debe ser true o false")
+    if cfg["waybar"].get("position", "top") not in ("top", "bottom"):
+        raise ValueError('waybar.position debe ser "top" o "bottom"')
+    if cfg["power_panel"].get("icon_mode") not in ("multicolor", "mono"):
+        raise ValueError("power_panel.icon_mode debe ser 'multicolor' o 'mono'")
+    taskbar_style = cfg["waybar"].get("taskbar_style")
+    if not isinstance(taskbar_style, int) or isinstance(taskbar_style, bool) or taskbar_style not in (1, 2):
+        raise ValueError("waybar.taskbar_style debe ser 1 (glifos) o 2 (iconos)")
+    for table in (cfg["ui"]["colors"], cfg["window_border"], cfg["terminal"], cfg["system_dialog"], cfg.get("waybar", {}), cfg.get("power_panel", {})):
+        for key, value in table.items():
+            if table is cfg["window_border"] and key in {"active_alpha", "inactive_alpha"}:
+                if not re.fullmatch(r"[0-9a-fA-F]{2}", str(value)):
+                    raise ValueError(f"{key}: se esperan 2 dígitos hexadecimales")
+            elif key in {"palette", "font", "font_fallback", "font_wofi", "name"}:
+                continue
+            elif isinstance(value, str) and value.startswith("#") and not COLOR_RE.fullmatch(value):
+                raise ValueError(f"{key}: color inválido {value!r}; usá #RRGGBB")
+    for table, keys, upper in [
+        (cfg["ui"], ["radius_panel_px", "radius_dunst_px", "radius_control_px", "radius_wofi_window_px", "radius_apps_panel_px", "radius_apps_input_px", "border_width_px", "border_width_wofi_px", "font_size_base_px", "font_size_apps_px", "font_wofi_size_px", "font_dunst_size_px"], 128),
+        (cfg["system_dialog"], ["radius_px", "control_radius_px", "font_size_px"], 128),
+    ]:
+        for key in keys:
+            v = table[key]
+            if not isinstance(v, (int, float)) or isinstance(v, bool) or not 0 <= v <= upper:
+                raise ValueError(f"{key}: valor fuera del rango 0–{upper}")
+    desktop_icons = cfg.get("desktop_icons", {})
+    for key in ("hover_alpha", "selected_border_alpha"):
+        value = desktop_icons.get(key)
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value <= 1:
+            raise ValueError(f"desktop_icons.{key}: alpha debe ser número entre 0 y 1")
+    for key in ("label_size_px", "label_small_px", "label_large_px"):
+        value = desktop_icons.get(key)
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value <= 128:
+            raise ValueError(f"desktop_icons.{key}: valor fuera del rango 0–128")
+    context_menu = cfg.get("context_menu", {})
+    if not isinstance(context_menu.get("hover_alpha"), (int, float)) or isinstance(context_menu.get("hover_alpha"), bool) or not 0 <= context_menu["hover_alpha"] <= 1:
+        raise ValueError("context_menu.hover_alpha: alpha debe ser número entre 0 y 1")
+    for key in ("radius_menu_px", "radius_item_px"):
+        value = context_menu.get(key)
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value <= 128:
+            raise ValueError(f"context_menu.{key}: radio fuera del rango 0–128")
+    if not isinstance(cfg["blur"]["blur_enabled"], bool):
+        raise ValueError("blur.blur_enabled debe ser true/false")
+    for key in ("blur_size", "blur_passes"):
+        v = cfg["blur"][key]
+        if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 20:
+            raise ValueError(f"blur.{key}: debe ser entero entre 0 y 20")
+    hyprland = cfg.get("hyprland", {})
+    for key in ("border_size", "border_angle", "rounding", "rounding_power", "bar_height", "bar_text_size", "bar_padding", "bar_button_padding", "button_size"):
+        value = hyprland.get(key)
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value <= 128:
+            raise ValueError(f"hyprland.{key}: valor fuera del rango 0–128")
+    for key in ("bar_part_of_window", "bar_precedence_over_border", "bar_title_enabled"):
+        if not isinstance(hyprland.get(key), bool):
+            raise ValueError(f"hyprland.{key}: debe ser true/false")
+    for key in ("bar_text_font", "bar_buttons_alignment"):
+        if not isinstance(hyprland.get(key), str) or not hyprland[key].strip():
+            raise ValueError(f"hyprland.{key}: texto vacío")
+    if not isinstance(hyprland.get("bar_background"), str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", hyprland["bar_background"]):
+        raise ValueError("hyprland.bar_background: se requiere #RRGGBB")
+    alpha = hyprland.get("bar_alpha")
+    if not isinstance(alpha, (int, float)) or isinstance(alpha, bool) or not 0 <= alpha <= 1:
+        raise ValueError("hyprland.bar_alpha: alpha debe ser número entre 0 y 1")
+    rules = hyprland.get("window_opacity", {})
+    if not isinstance(rules, dict):
+        raise ValueError("hyprland.window_opacity debe ser una tabla")
+    for name, rule_alpha in rules.items():
+        if (not isinstance(name, str) or not name.strip()
+                or not isinstance(rule_alpha, (int, float)) or isinstance(rule_alpha, bool)
+                or not 0 <= rule_alpha <= 1):
+            raise ValueError(f"hyprland.window_opacity.{name}: alpha debe estar entre 0 y 1")
+
+
+def resolve_variable(name):
+    aliases = {
+        "tint.enabled": "derived.tint_backgrounds",
+        "tint.strength": "derived.tint_strength",
+    }
+    return ALPHA_KEYS.get(name, LEGACY_ALIASES.get(name, aliases.get(name, name)))
+
+
+def warn_schema_conflicts(cfg):
+    conflicts = schema_conflicts(cfg)
+    if not conflicts:
+        return
+    signature = tuple((legacy, canonical, repr(old), repr(new)) for legacy, canonical, old, new in conflicts)
+    if signature in WARNED_CONFLICT_SIGNATURES:
+        return
+    WARNED_CONFLICT_SIGNATURES.add(signature)
+    print(f"AVISO: {len(conflicts)} conflicto(s) legacy/canónico; prevalecen tokens canónicos. Use --verbose para detalles.", file=sys.stderr)
+    if VERBOSE:
+        for legacy, canonical, legacy_value, canonical_value in conflicts:
+            print(f"  {legacy}={legacy_value!r} -> {canonical}={canonical_value!r}", file=sys.stderr)
+
+
+def set_value(name, raw):
+    path = resolve_variable(name)
+    if path.startswith("compat."):
+        raise ValueError(f"{name} es un adaptador compat.* no editable; no existe una ubicación canónica editable para ese valor")
+    cfg = load_config()
+    old = at(cfg, path)
+    if path.startswith(("waybar.", "power_panel.")) and raw.lower() == "global":
+        new = "global"
+    elif path == "btop.background" and raw.lower() in {"", "none"}:
+        new = ""
+    elif path == "btop.background":
+        if not COLOR_RE.fullmatch(raw):
+            raise ValueError("btop.background debe ser #RRGGBB o 'none'")
+        new = raw.lower()
+    elif isinstance(old, bool):
+        if raw.lower() not in {"true", "false"}:
+            raise ValueError("valor booleano debe ser true o false")
+        new = raw.lower() == "true"
+    elif isinstance(old, (int, float)) and not isinstance(old, bool):
+        try:
+            new = float(raw) if isinstance(old, float) else int(raw)
+        except ValueError as e:
+            raise ValueError("se esperaba un número") from e
+    elif isinstance(old, str) and old.lower() == "global":
+        if raw.lower() == "global":
+            new = "global"
+        elif path.endswith("alpha"):
+            try: new = float(raw)
+            except ValueError as e: raise ValueError("se esperaba un alpha entre 0 y 1 o 'global'") from e
+        elif path.endswith("radius_px"):
+            try: new = float(raw) if "." in raw else int(raw)
+            except ValueError as e: raise ValueError("se esperaba un radio numérico o 'global'") from e
+        else:
+            new = raw
+            if not raw.strip(): raise ValueError("el valor no puede estar vacío")
+    elif (path in {"window_border.active_start", "window_border.active_end", "window_border.inactive"}
+          and raw.startswith("@")):
+        new = raw.lower()
+    elif isinstance(old, str) and path.startswith("hyprland.bar_overrides.") and path.endswith(".bar_background") and raw.startswith("@"):
+        new = raw.lower()
+    elif isinstance(old, str) and (old.startswith("#") or path.endswith(("active_start", "active_end", "inactive"))):
+        if not COLOR_RE.fullmatch(raw):
+            raise ValueError("color inválido; usá #RRGGBB o, para bar_overrides, una referencia @tema")
+        new = raw.lower()
+    else:
+        new = raw
+        if not raw.strip():
+            raise ValueError("el valor no puede estar vacío")
+    candidate = json.loads(json.dumps(cfg))
+    target = candidate
+    parts = path.split(".")
+    for part in parts[:-1]: target = target[part]
+    target[parts[-1]] = new
+    validate(candidate)
+
+    # Se preserva el TOML original y solo se reemplaza la asignación solicitada.
+    text = CONFIG.read_text(encoding="utf-8")
+    section_path = ".".join(parts[:-1])
+    lines = text.splitlines(keepends=True)
+    current = ""
+    pattern = re.compile(r"^(\s*)" + re.escape(parts[-1]) + r"\s*=.*$")
+    found = False
+    for i, line in enumerate(lines):
+        sec = re.match(r"^\[([^]]+)\]", line)
+        if sec: current = sec.group(1)
+        if current == section_path and pattern.match(line):
+            prefix = pattern.match(line).group(1)
+            val = json.dumps(new, ensure_ascii=False) if isinstance(new, str) else str(new).lower()
+            lines[i] = f"{prefix}{parts[-1]} = {val}\n"
+            found = True; break
+    if not found: raise ValueError(f"no se encontró {path} en theme.toml")
+
+    backup = STATE/"backups"/f"set-{stamp()}"
+    backup.mkdir(parents=True, exist_ok=False)
+    shutil.copy2(CONFIG, backup/"theme.toml")
+    (backup/"MANIFEST.txt").write_text(f"Backup del perfil previo a set {path}.\n", encoding="utf-8")
+    tmp = CONFIG.with_name("theme.toml.tmp")
+    tmp.write_text("".join(lines), encoding="utf-8")
+    os.replace(tmp, CONFIG)
+    (STATE/"pending-profile-backup").write_text(str(backup), encoding="utf-8")
+    print(f"{path}: {old} -> {new}; backup: {backup}")
+    print(f"Lugar editable único: {path} en theme.toml; las secciones [compat.*] no son editables por separado.")
+    warn_schema_conflicts(candidate)
+    hyprland_color_tokens = {"color.accent", "color.dialog_background", "color.surface0", "color.crust", "color.text", "semantic.danger"}
+    tint_components = "foot,btop,dunst,wofi,wofi-apps,waybar,power_panel,user-panel,desktop-icons,wofi-context-menu,system-dialogs,hyprland"
+    component = tint_components if path in {"derived.tint_backgrounds", "derived.tint_strength", "color.accent"} else "foot,btop" if name.startswith("terminal.") else "foot" if path == "ui.alpha_terminal" else "btop" if name.startswith("btop.") else "foot,hyprland" if path == "blur.blur_enabled" else "hyprland" if name.startswith(("hyprland.", "window_border.", "blur.")) or name in hyprland_color_tokens else "waybar" if path.startswith("waybar.") else "power_panel" if path.startswith("power_panel.") else "desktop-icons" if path.startswith("desktop_icons.") else "wofi-context-menu" if path.startswith("context_menu.") else None
+    if component:
+        print(f"Guardado en theme.toml. Para verlo, ejecutá: theme apply --only {component} --accept-diff")
+    else:
+        print("Guardado en theme.toml. Para verlo, ejecutá: theme apply --only dunst,wofi --accept-diff")
+
+
+def call_generator(check=False, config=None, only=None, verbose=False, quiet_conflicts=False):
+    args = [sys.executable, str(GENERATOR)] + (["--check"] if check else [])
+    if only is not None:
+        args += ["--only", only]
+    if config is not None:
+        args += ["--config", str(Path(config).expanduser())]
+    if verbose:
+        args.append("--verbose")
+    if quiet_conflicts:
+        args.append("--quiet-conflicts")
+    return subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+
+def profile_path(name):
+    if not PROFILE_NAME_RE.fullmatch(name):
+        raise ValueError("nombre inválido; usá letras, números, guion o guion bajo (1–64 caracteres)")
+    return USER_PROFILES / f"{name}.toml"
+
+
+def profile_config(path):
+    path = Path(path)
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"no existe un perfil regular: {path.name}")
+    if path.resolve().parent != USER_PROFILES.resolve():
+        raise ValueError("el perfil está fuera del directorio de perfiles de usuario")
+    with path.open("rb") as source:
+        config = tomllib.load(source)
+    validate(config)
+    return config
+
+
+def flatten_profile(value, prefix=""):
+    result = {}
+    if isinstance(value, dict) and value:
+        for key, child in value.items():
+            dotted = f"{prefix}.{key}" if prefix else key
+            result.update(flatten_profile(child, dotted))
+    else:
+        result[prefix] = value
+    return result
+
+
+def profile_list():
+    current = None
+    try:
+        current = load_config()
+        validate(current)
+    except (OSError, tomllib.TOMLDecodeError, ValueError) as error:
+        print(f"Aviso: no se pudo validar theme.toml actual: {error}")
+    USER_PROFILES.mkdir(parents=True, exist_ok=True)
+    paths = sorted(USER_PROFILES.glob("*.toml"))
+    matches = []
+    print("Perfiles de usuario (profiles/user):")
+    for path in paths:
+        if not PROFILE_NAME_RE.fullmatch(path.stem) or path.is_symlink() or not path.is_file():
+            continue
+        try:
+            stored = profile_config(path)
+        except (OSError, tomllib.TOMLDecodeError, ValueError) as error:
+            print(f"  {path.stem} (inválido: {error})")
+            continue
+        same = current is not None and stored == current
+        if same:
+            matches.append(path.stem)
+        print(f"  {path.stem}{' [coincide con el actual]' if same else ''}")
+    if matches:
+        print("theme.toml actual coincide con: " + ", ".join(matches))
+    else:
+        print("Aviso: theme.toml actual no coincide con ningún perfil guardado; hay cambios sin guardar.")
+
+
+def profile_save(name, force=False):
+    destination = profile_path(name)
+    config = load_config()
+    validate(config)
+    USER_PROFILES.mkdir(parents=True, exist_ok=True)
+    if destination.is_symlink():
+        raise ValueError("no se sobrescriben enlaces simbólicos de perfil")
+    if destination.exists() and not force:
+        raise ValueError(f"ya existe el perfil {name}; usá --force para reemplazarlo")
+    temporary = USER_PROFILES / f".{name}.{stamp()}.tmp"
+    try:
+        shutil.copy2(CONFIG, temporary)
+        with temporary.open("rb") as source:
+            validate(tomllib.load(source))
+        os.replace(temporary, destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+    print(f"Perfil guardado: {destination}")
+
+
+def profile_load(name, force=False):
+    source = profile_path(name)
+    profile_config(source)
+    try:
+        current_config = load_config()
+        validate(current_config)
+    except (OSError, tomllib.TOMLDecodeError, ValueError):
+        current_config = None
+    matched = False
+    for saved in USER_PROFILES.glob("*.toml"):
+        if saved == source or saved.is_symlink() or not saved.is_file():
+            continue
+        try:
+            if profile_config(saved) == current_config:
+                matched = True
+                break
+        except (OSError, tomllib.TOMLDecodeError, ValueError):
+            continue
+    if current_config is not None and profile_config(source) == current_config:
+        matched = True
+    if not matched and not force:
+        raise ValueError("theme.toml tiene cambios sin guardar; revisalos o repetí con --force para descartarlos")
+
+    STATE.joinpath("backups").mkdir(parents=True, exist_ok=True)
+    backup = STATE / "backups" / f"profile-load-{stamp()}"
+    backup.mkdir(parents=True, exist_ok=False)
+    shutil.copy2(CONFIG, backup / "theme.toml")
+    (backup / "MANIFEST.txt").write_text(
+        f"Backup de theme.toml antes de cargar el perfil {name}.\n", encoding="utf-8")
+    write_backup_checksums(backup)
+    temporary = CONFIG.with_name(f".theme.toml.profile-{stamp()}.tmp")
+    try:
+        shutil.copy2(source, temporary)
+        os.replace(temporary, CONFIG)
+    finally:
+        temporary.unlink(missing_ok=True)
+    (STATE / "pending-profile-backup").write_text(str(backup), encoding="utf-8")
+    print(f"Perfil cargado en theme.toml: {name}; backup: {backup}")
+    print("Los archivos activos no cambiaron. Siguiente paso: theme profile apply --accept-diff")
+
+
+def profile_diff(name):
+    wanted = profile_config(profile_path(name))
+    current = load_config()
+    validate(current)
+    before = flatten_profile(current)
+    after = flatten_profile(wanted)
+    keys = sorted(set(before) | set(after))
+    differences = [key for key in keys if before.get(key, object()) != after.get(key, object())]
+    if not differences:
+        print(f"Sin diferencias: theme.toml coincide con {name}.")
+        return
+    print(f"Diferencias con el perfil {name}:")
+    for key in differences:
+        old = repr(before[key]) if key in before else "(ausente)"
+        new = repr(after[key]) if key in after else "(ausente)"
+        print(f"  {key}: actual {old} -> perfil {new}")
+
+
+def profile_check_summary(output):
+    lines = output.splitlines()
+    identical = sum(line.startswith("IGUAL: ") for line in lines)
+    auxiliary = sum(line.startswith("AUX IGUAL: ") for line in lines)
+    hyprland = any(line.startswith("HYPRLAND IGUAL: ") for line in lines)
+    state = "IGUAL" if hyprland else "DIFERENTE"
+    print(f"Resumen theme generate --check: {identical} IGUAL + {auxiliary} AUX IGUAL + HYPRLAND {state}")
+
+
+def profile_apply(accept_diff=False):
+    if not accept_diff:
+        raise ValueError("profile apply requiere --accept-diff")
+    generated = call_generator(False, quiet_conflicts=True)
+    if generated.returncode:
+        print("No se aplicó: falló la generación en staging.")
+        print(generated.stdout, end="")
+        return 1
+    initial = call_generator(True, quiet_conflicts=True)
+    if initial.returncode == 0:
+        print("No hay nada que aplicar: todas las salidas ya coinciden. No se aplicó ni recargó nada.")
+        profile_check_summary(initial.stdout)
+        return 0
+    print("Se detectaron diferencias; aplicando todos los componentes permitidos:")
+    failures = []
+    for component in PROFILE_APPLY_COMPONENTS:
+        print(f"Aplicando componente: {component}")
+        try:
+            apply(component, False, True)
+        except Exception as error:
+            failures.append((component, str(error)))
+            print(f"FALLO {component}: {error}")
+
+    for command in (["hyprctl", "reload"], ["hyprctl", "configerrors"]):
+        label = " ".join(command)
+        print(f"Ejecutando: {label}")
+        try:
+            result = subprocess.run(command, text=True, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT)
+            if result.stdout:
+                print(f"$ {label}\n{result.stdout}", end="" if result.stdout.endswith("\n") else "\n")
+            if result.returncode:
+                failures.append((label, f"código {result.returncode}"))
+        except OSError as error:
+            failures.append((label, str(error)))
+            print(f"FALLO {label}: {error}")
+
+    final = call_generator(True, quiet_conflicts=True)
+    print("Resultado final de theme generate --check:")
+    print(final.stdout, end="")
+    profile_check_summary(final.stdout)
+    if final.returncode:
+        failures.append(("theme generate --check", "quedaron diferencias o errores"))
+    if failures:
+        print("Fallos al aplicar el perfil:")
+        for component, message in failures:
+            print(f"  {component}: {message}")
+        return 1
+    print("Perfil aplicado; recarga y revisión de errores de Hyprland ejecutadas.")
+    return 0
+
+
+def profile_command(args):
+    if args.profile_action == "list":
+        profile_list()
+    elif args.profile_action == "save":
+        profile_save(args.name, args.force)
+    elif args.profile_action == "load":
+        profile_load(args.name, args.force)
+    elif args.profile_action == "diff":
+        profile_diff(args.name)
+    elif args.profile_action == "apply":
+        return profile_apply(args.accept_diff)
+    return 0
+
+
+def write_profile_values(values, purpose):
+    """Atomically persist canonical tokens and a one-shot pre-change profile backup."""
+    if (STATE / "pending-profile-backup").exists():
+        raise ValueError("hay un backup de perfil pendiente; completá o revertí la operación anterior")
+    cfg = load_config()
+    candidate = json.loads(json.dumps(cfg))
+    for dotted, value in values.items():
+        target = candidate
+        parts = dotted.split(".")
+        for part in parts[:-1]:
+            target = target[part]
+        target[parts[-1]] = value
+    validate(candidate)
+
+    lines = CONFIG.read_text(encoding="utf-8").splitlines(keepends=True)
+    assignments = {}
+    section = ""
+    for index, line in enumerate(lines):
+        match = re.match(r"^\s*\[([^]]+)\]", line)
+        if match:
+            section = match.group(1)
+        assignment = re.match(r"^(\s*)([A-Za-z0-9_-]+)\s*=.*$", line)
+        if assignment:
+            assignments[(section, assignment.group(2))] = index
+    for dotted, value in values.items():
+        section, key = dotted.rsplit(".", 1)
+        index = assignments.get((section, key))
+        if index is None:
+            raise ValueError(f"no se encontró la ubicación canónica {dotted} en theme.toml")
+        indent = re.match(r"^(\s*)", lines[index]).group(1)
+        serialized = json.dumps(value, ensure_ascii=False) if isinstance(value, str) else str(value).lower() if isinstance(value, bool) else str(value)
+        lines[index] = f"{indent}{key} = {serialized}\n"
+
+    profile_backup = STATE / "backups" / f"color-op-{stamp()}"
+    profile_backup.mkdir(parents=True, exist_ok=False)
+    shutil.copy2(CONFIG, profile_backup / "theme.toml")
+    (profile_backup / "MANIFEST.txt").write_text(
+        f"Pre-change theme.toml for {purpose}; canonical values only.\n", encoding="utf-8")
+    write_backup_checksums(profile_backup)
+    temporary = CONFIG.with_name("theme.toml.color-op-tmp")
+    temporary.write_text("".join(lines), encoding="utf-8")
+    os.replace(temporary, CONFIG)
+    (STATE / "pending-profile-backup").write_text(str(profile_backup), encoding="utf-8")
+    return cfg, profile_backup
+
+
+def migrated_components_notice():
+    print("Componentes que sí cambian: wofi-context-menu, system-dialogs, desktop-icons, wofi-apps, dunst, wofi-style, waybar, power_panel, user-panel")
+    print("Componentes todavía NO migrados (no cambian): foot")
+
+
+def desktop_icons_pid_snapshot():
+    pids = process_ids(HOME/".local/bin/desktop-icons")
+    if len(pids) > 1:
+        raise RuntimeError(f"se esperaba como máximo un desktop-icons activo; encontrados: {pids}")
+    return pids
+
+
+def verify_desktop_icons_pid(before, action):
+    time.sleep(0.25)  # deja que GFileMonitor procese el reemplazo atómico del CSS
+    after = desktop_icons_pid_snapshot()
+    if before != after:
+        raise RuntimeError(f"desktop-icons cambió de PID durante {action}: {before} -> {after}")
+    if before:
+        print(f"desktop-icons: GFileMonitor; PID conservado: {before[0]} (sin reinicio)")
+    else:
+        print("desktop-icons: no estaba ejecutándose; no se lanzó ni reinició")
+
+
+def apply_color_command(kind, raw_color, dry_run=False, only=None):
+    color = normalize_color(raw_color)
+    cfg = load_config()
+    validate(cfg)
+    generator_option = "--derive-accent" if kind == "accent" else "--derive-background"
+    rendered = subprocess.run(
+        [sys.executable, str(GENERATOR), generator_option, color, "--quiet-conflicts"],
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    )
+    print(rendered.stdout, end="")
+    if rendered.returncode:
+        raise RuntimeError("no se pudo validar/renderizar la simulación")
+    migrated_components_notice()
+    if dry_run:
+        print("Dry-run: no se escribió el perfil ni se aplicó CSS.")
+        return
+
+    if kind == "accent":
+        values = {"color.accent": color}
+    else:
+        derived = derive_background_colors(color, cfg)
+        values = {f"color.{key}": value for key, value in derived.items() if key in cfg["color"]}
+        values["terminal.background"] = derived["dialog_background"]
+
+    previous, profile_backup = write_profile_values(values, kind)
+    selected_components = (only,) if only else MIGRATED_COMPONENTS
+    operation = {
+        "kind": kind,
+        "from": previous["color"]["accent"] if kind == "accent" else previous["color"]["base"],
+        "to": color,
+        "components": list(selected_components),
+    }
+    try:
+        apply(",".join(selected_components), False, True, operation=operation)
+    except Exception:
+        temporary = CONFIG.with_name("theme.toml.color-op-rollback")
+        shutil.copy2(profile_backup / "theme.toml", temporary)
+        os.replace(temporary, CONFIG)
+        (STATE / "pending-profile-backup").unlink(missing_ok=True)
+        raise
+    print(f"Operación {kind} completada; perfil previo: {profile_backup / 'theme.toml'}")
+
+
+def process_ids(executable):
+    expected = Path(executable).resolve()
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            if (entry / "exe").resolve() == expected:
+                found.append(int(entry.name))
+        except OSError:
+            continue
+    return found
+
+
+def reload_waybar():
+    pids = process_ids("/usr/bin/waybar")
+    if len(pids) != 1:
+        raise RuntimeError(f"se esperaba un único Waybar activo; encontrados: {pids}")
+    pid = pids[0]
+    os.kill(pid, signal.SIGUSR2)
+    time.sleep(0.35)
+    if pid not in process_ids("/usr/bin/waybar"):
+        raise RuntimeError("Waybar dejó de estar activo tras SIGUSR2; no se reinició")
+    print(f"Waybar recargó CSS con SIGUSR2; PID conservado: {pid}")
+
+
+def refresh_taskbar_slots():
+    """Re-render current slot classes after the managed STYLE=1|2 file changes."""
+    renderer = HOME/".local/bin/waybar-window-toggle"
+    if not renderer.is_file():
+        raise RuntimeError(f"falta renderer de la cápsula central: {renderer}")
+    env = os.environ.copy()
+    env["HOME"] = str(HOME)
+    for slot in range(1, 7):
+        result = subprocess.run(
+            [str(renderer), "render", str(slot)], env=env, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        if result.returncode:
+            raise RuntimeError(f"no se pudo actualizar el glifo/icono del slot {slot}: {result.stdout.strip()}")
+    print("Seis slots de la cápsula central actualizados según taskbar_style")
+
+
+def restart_power_panel():
+    executable = HOME / ".local/bin/waybar-power-panel"
+    pids = process_ids(executable)
+    if len(pids) > 1:
+        raise RuntimeError(f"hay más de un panel de energía activo: {pids}; no se reinició ninguno")
+    if pids:
+        pid = pids[0]
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(40):
+            if pid not in process_ids(executable):
+                break
+            time.sleep(0.05)
+        else:
+            raise RuntimeError(f"el panel de energía PID {pid} no terminó; no se lanzó otro")
+    child = subprocess.Popen([str(executable)], start_new_session=True)
+    time.sleep(0.3)
+    if child.poll() is not None:
+        raise RuntimeError(f"el panel de energía salió al iniciar (código {child.returncode})")
+    print(f"Panel de energía reiniciado solamente; nuevo PID: {child.pid}")
+
+
+def read_user_panel_process(executable):
+    pids = process_ids(executable)
+    if len(pids) > 1:
+        raise RuntimeError(f"hay más de un user-panel activo: {pids}; no se reinició ninguno")
+    if not pids:
+        return None
+    pid = pids[0]
+    proc = Path("/proc") / str(pid)
+    raw_args = (proc / "cmdline").read_bytes().split(b"\0")
+    raw_args = [item for item in raw_args if item]
+    if not raw_args:
+        raise RuntimeError(f"no se pudo leer la línea de comandos del user-panel PID {pid}")
+    env = {}
+    for item in (proc / "environ").read_bytes().split(b"\0"):
+        if b"=" in item:
+            key, value = item.split(b"=", 1)
+            env[os.fsdecode(key)] = os.fsdecode(value)
+    return {"pid": pid, "argv": [str(executable)] + [os.fsdecode(arg) for arg in raw_args[1:]], "env": env}
+
+
+def launch_user_panel(executable, state):
+    logs = STATE/"logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    log_path = logs/"user-panel-restart.log"
+    with log_path.open("ab") as log:
+        child = subprocess.Popen(
+            state["argv"], env=state["env"], start_new_session=True,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log)
+    time.sleep(0.35)
+    if child.poll() is not None or child.pid not in process_ids(executable):
+        raise RuntimeError(f"user-panel no quedó activo tras reiniciar (PID {child.pid}); ver {log_path}")
+    print(f"user-panel reiniciado solamente; PID anterior {state['pid']}, nuevo PID {child.pid}")
+
+
+def restart_user_panel(state=None):
+    executable = HOME / ".local/bin/waybar-user-panel"
+    state = state if state is not None else {}
+    snapshot = read_user_panel_process(executable)
+    if snapshot is None:
+        state["was_running"] = False
+        print("user-panel no estaba corriendo; no se lanzó")
+        return state
+    state.update(snapshot)
+    state["was_running"] = True
+    os.kill(state["pid"], signal.SIGINT)
+    for _ in range(100):
+        if state["pid"] not in process_ids(executable):
+            break
+        time.sleep(0.05)
+    else:
+        raise RuntimeError(f"user-panel PID {state['pid']} no terminó; no se lanzó otra instancia")
+    launch_user_panel(executable, state)
+    return state
+
+
+def apply(only, all_approved, accept_diff, config=None, operation=None):
+    if all_approved:
+        only = "foot,dunst,wofi"
+    if not only: raise ValueError("indicá --only <componente> o --all para aplicar los componentes aprobados")
+    names = [x.strip() for x in only.split(",") if x.strip()]
+    if not names or len(set(names)) != len(names) or any(n not in TARGETS for n in names):
+        raise ValueError("componentes permitidos: foot,btop,dunst,wofi,wofi-style,wofi-apps,waybar,power_panel,user-panel,desktop-icons,wofi-context-menu,system-dialogs (separados por coma)")
+    cfg = load_config(Path(config).expanduser() if config else CONFIG); validate(cfg)
+    warn_schema_conflicts(cfg)
+    scoped_only = names[0] if len(names) == 1 and names[0] in {"hyprland", "btop", "waybar", "power_panel", "user-panel", "desktop-icons", "wofi-context-menu", "system-dialogs", "wofi-apps", "wofi-style", "dunst"} else None
+    new_hyprland = names == ["hyprland"] and all(not target.is_file() for _, target in TARGETS["hyprland"])
+    new_desktop_icons = names == ["desktop-icons"] and all(not target.is_file() for _, target in TARGETS["desktop-icons"])
+    new_context_menu = names == ["wofi-context-menu"] and all(not target.is_file() for _, target in TARGETS["wofi-context-menu"])
+    gen = call_generator(False, config, scoped_only, quiet_conflicts=True)
+    if gen.returncode:
+        raise RuntimeError("falló generación en staging:\n" + gen.stdout)
+    checked = call_generator(True, config, scoped_only, quiet_conflicts=True)
+    if checked.returncode:
+        print("El perfil produce diferencias respecto de los archivos activos; diff explícito:\n")
+        print(checked.stdout, end="")
+        if not accept_diff and not new_desktop_icons and not new_context_menu:
+            raise RuntimeError("no se aplicó nada. Revisá el diff y repetí con --accept-diff si es el cambio esperado")
+        if new_desktop_icons or new_context_menu:
+            print("El CSS nuevo no existía; se acepta como archivo nuevo.")
+        else:
+            print("Diff aceptado explícitamente por --accept-diff.")
+    selected = [(component, name, target) for component in names for name, target in TARGETS[component]]
+    taskbar_style_changed = False
+    if "waybar" in names:
+        taskbar_target = HOME/".config/waybar/taskbar-style.conf"
+        taskbar_staged = STATE/"staging/taskbar-style.conf"
+        taskbar_style_changed = taskbar_target.read_text(encoding="utf-8") != taskbar_staged.read_text(encoding="utf-8")
+    desktop_pids_before = desktop_icons_pid_snapshot() if "desktop-icons" in names else []
+    for component, name, target in selected:
+        if target.exists() and not target.is_file():
+            raise RuntimeError(f"el destino existe pero no es un archivo: {target}")
+        if not target.is_file() and not ((new_desktop_icons and component == "desktop-icons") or (new_context_menu and component == "wofi-context-menu") or (new_hyprland and component == "hyprland")):
+            raise RuntimeError(f"falta destino activo: {target}")
+    backup = STATE/"backups"/f"apply-{stamp()}"
+    files_dir = backup/"files"; files_dir.mkdir(parents=True, exist_ok=False)
+    manifest = {"components": names, "files": [], "profile_backup": None, "operation": operation}
+    for component, name, target in selected:
+        rel = target.relative_to(HOME)
+        dest = files_dir/rel; dest.parent.mkdir(parents=True, exist_ok=True)
+        was_absent = not target.is_file()
+        if not was_absent:
+            shutil.copy2(target, dest)
+        manifest["files"].append({"name": name, "target": str(target), "backup": None if was_absent else str(dest), "component": component, "absent": was_absent, "sha256": None if was_absent else sha256_file(dest)})
+    pending = STATE/"pending-profile-backup"
+    if pending.is_file():
+        before = Path(pending.read_text().strip())/"theme.toml"
+        if before.is_file():
+            manifest["profile_backup"] = str(before)
+            shutil.copy2(before, backup/"theme.toml.before-set")
+            manifest["profile_backup_sha256"] = sha256_file(before)
+    (backup/"manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    (backup/"MANIFEST.txt").write_text("Backup persistente anterior a la aplicación.\nComponentes: "+", ".join(names)+"\n", encoding="utf-8")
+    write_backup_checksums(backup)
+    (STATE/"last-apply").write_text(str(backup), encoding="utf-8")
+
+    staging = STATE/"staging"
+    applied_components = []
+    user_panel_state = {}
+    try:
+        for component in names:
+            for name, target in TARGETS[component]:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                tmp = target.with_name(target.name+f".theme-tmp-{os.getpid()}")
+                shutil.copy2(staging/name, tmp)
+                os.replace(tmp, target)
+            applied_components.append(component)
+            print(f"Aplicado: {component}")
+            if component == "dunst":
+                reload_result = subprocess.run(["dunstctl", "reload"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                if reload_result.returncode:
+                    print("AVISO: Dunst no confirmó reload: "+reload_result.stdout.strip())
+                else: print("Recarga solicitada: dunstctl reload")
+            elif component == "foot": print("foot: afecta nuevas ventanas; no se reinició ninguna")
+            elif component == "btop": print("btop: tema instalado; btop lo leerá al próximo inicio; no se reinició nada")
+            elif component == "hyprland": print("Hyprland: include temático instalado; no se recargó Hyprland")
+            elif component == "wofi": print("Wofi: CSS se verá al abrir el menú; no se lanzó ni reinició")
+            elif component == "waybar":
+                if taskbar_style_changed:
+                    refresh_taskbar_slots()
+                reload_waybar()
+            elif component == "power_panel": restart_power_panel()
+            elif component == "user-panel": restart_user_panel(user_panel_state)
+            elif component == "desktop-icons": print("desktop-icons: CSS reemplazado atómicamente; esperando GFileMonitor")
+            elif component == "wofi-context-menu": print("wofi-context-menu: CSS instalado; se leerá al abrir el próximo menú; no requiere monitor ni reinicio")
+            elif component == "system-dialogs": print("system-dialogs: CSS instalado; lo leerán los diálogos al abrirse; no requiere recarga")
+            elif component == "wofi-apps": print("wofi-apps: CSS instalado; se leerá al abrir la próxima grilla; no se tocó wofi-style.css")
+        if "desktop-icons" in names:
+            verify_desktop_icons_pid(desktop_pids_before, "apply")
+    except Exception:
+        # Ante un error de recarga, dejar todos los destinos como estaban.
+        for component, name, target in selected:
+            item = next(x for x in manifest["files"] if x["name"] == name and x["component"] == component)
+            if item.get("absent"):
+                target.unlink(missing_ok=True)
+            else:
+                tmp = target.with_name(target.name+f".rollback-tmp-{os.getpid()}")
+                shutil.copy2(item["backup"], tmp); os.replace(tmp, target)
+        if "waybar" in applied_components:
+            try:
+                if taskbar_style_changed:
+                    refresh_taskbar_slots()
+                reload_waybar()
+            except Exception as error: print(f"AVISO: Waybar no confirmó recarga tras rollback: {error}")
+        if "power_panel" in applied_components:
+            try: restart_power_panel()
+            except Exception as error: print(f"AVISO: panel no confirmó reinicio tras rollback: {error}")
+        if user_panel_state.get("was_running"):
+            try:
+                if process_ids(HOME/".local/bin/waybar-user-panel"):
+                    restart_user_panel()
+                else:
+                    launch_user_panel(HOME/".local/bin/waybar-user-panel", user_panel_state)
+            except Exception as error: print(f"AVISO: user-panel no volvió a su estado tras rollback: {error}")
+        raise
+    pending.unlink(missing_ok=True)
+    print(f"Backup previo guardado en {backup}")
+
+
+def revert(expected_operation=None):
+    pointer = STATE/"last-apply"
+    if not pointer.is_file(): raise ValueError("no hay una aplicación previa para revertir")
+    backup = Path(pointer.read_text().strip())
+    manifest = json.loads((backup/"manifest.json").read_text(encoding="utf-8"))
+    operation = manifest.get("operation") or {}
+    if expected_operation and operation.get("kind") not in expected_operation:
+        raise ValueError("no hay una operación theme accent/background reciente para revertir")
+    desktop_pids_before = desktop_icons_pid_snapshot() if "desktop-icons" in manifest["components"] else []
+    taskbar_style_changed = False
+    if "waybar" in manifest["components"]:
+        for item in manifest["files"]:
+            if item["name"] == "taskbar-style.conf" and not item.get("absent"):
+                target = Path(item["target"])
+                taskbar_style_changed = target.read_bytes() != Path(item["backup"]).read_bytes()
+                break
+    # Respalda estado inmediatamente anterior al revert.
+    rollback = STATE/"backups"/f"pre-revert-{stamp()}"
+    (rollback/"files").mkdir(parents=True, exist_ok=False)
+    for item in manifest["files"]:
+        target = Path(item["target"]); dest = rollback/"files"/target.relative_to(HOME)
+        if target.is_file():
+            dest.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(target, dest)
+    shutil.copy2(CONFIG, rollback/"theme.toml")
+    (rollback/"MANIFEST.txt").write_text(f"Backup previo a revertir {backup}.\n", encoding="utf-8")
+    write_backup_checksums(rollback)
+    for item in manifest["files"]:
+        target=Path(item["target"]); target.parent.mkdir(parents=True, exist_ok=True)
+        if item.get("absent"):
+            target.unlink(missing_ok=True)
+            print(f"Eliminado destino creado por apply: {target}")
+        else:
+            if item.get("sha256") and sha256_file(item["backup"]) != item["sha256"]:
+                raise ValueError(f"checksum de backup no coincide: {item['backup']}")
+            tmp=target.with_name(target.name+f".revert-tmp-{os.getpid()}")
+            shutil.copy2(item["backup"],tmp); os.replace(tmp,target)
+            print(f"Restaurado byte por byte: {target}")
+    if manifest.get("profile_backup"):
+        if manifest.get("profile_backup_sha256") and sha256_file(manifest["profile_backup"]) != manifest["profile_backup_sha256"]:
+            raise ValueError("checksum del perfil previo no coincide; no se restauró theme.toml")
+        shutil.copy2(manifest["profile_backup"], CONFIG.with_name("theme.toml.revert-tmp"))
+        os.replace(CONFIG.with_name("theme.toml.revert-tmp"), CONFIG)
+        print("theme.toml restaurado al perfil anterior a set")
+    # Recargar Dunst solo si estaba en la aplicación revertida.
+    if "dunst" in manifest["components"]:
+        subprocess.run(["dunstctl", "reload"], check=False)
+        print("Recarga solicitada: dunstctl reload")
+    if "waybar" in manifest["components"]:
+        if taskbar_style_changed:
+            refresh_taskbar_slots()
+        reload_waybar()
+    if "power_panel" in manifest["components"]:
+        restart_power_panel()
+    if "user-panel" in manifest["components"]:
+        restart_user_panel()
+    if "desktop-icons" in manifest["components"]:
+        print("desktop-icons: CSS restaurado; esperando GFileMonitor")
+        verify_desktop_icons_pid(desktop_pids_before, "revert")
+    if "system-dialogs" in manifest["components"]:
+        print("system-dialogs: CSS restaurado; los diálogos abiertos no cambian, los próximos leerán el archivo")
+    if "wofi-context-menu" in manifest["components"]:
+        print("wofi-context-menu: CSS restaurado; lo leerá el próximo menú")
+    if "wofi-apps" in manifest["components"]:
+        print("wofi-apps: CSS restaurado; lo leerá la próxima grilla; wofi-style.css no fue tocado")
+    pointer.unlink(missing_ok=True)
+    (STATE/"pending-profile-backup").unlink(missing_ok=True)
+    print(f"Revert completo. Respaldo del estado previo al revert: {rollback}")
+
+
+def main():
+    global VERBOSE
+    ap=argparse.ArgumentParser(prog="theme")
+    sub=ap.add_subparsers(dest="cmd", required=True)
+    g=sub.add_parser("get"); g.add_argument("variable"); g.add_argument("--verbose", action="store_true")
+    s=sub.add_parser("set"); s.add_argument("variable"); s.add_argument("value"); s.add_argument("--verbose", action="store_true")
+    accent=sub.add_parser("accent", help="cambia el acento solo en los componentes migrados")
+    accent.add_argument("color", nargs="?", metavar="#RRGGBB")
+    accent.add_argument("--verbose", action="store_true")
+    accent.add_argument("--only", choices=sorted(TARGETS), help="aplica solo el componente indicado")
+    accent_mode=accent.add_mutually_exclusive_group()
+    accent_mode.add_argument("--dry-run", action="store_true", help="simula sin escribir ni aplicar")
+    accent_mode.add_argument("--revert", action="store_true", help="revierte el último cambio real accent/background")
+    background=sub.add_parser("background", help="cambia la base/superficies solo en los componentes migrados")
+    background.add_argument("color", nargs="?", metavar="#RRGGBB")
+    background_mode=background.add_mutually_exclusive_group()
+    background_mode.add_argument("--dry-run", action="store_true", help="simula sin escribir ni aplicar")
+    background_mode.add_argument("--revert", action="store_true", help="revierte la última operación accent/background")
+    background.add_argument("--only", choices=sorted(TARGETS), help="aplica solo el componente indicado")
+    background.add_argument("--verbose", action="store_true")
+    gen=sub.add_parser("generate", help="genera y opcionalmente comprueba las plantillas")
+    gen.add_argument("--check", action="store_true", help="compara los destinos activos byte por byte")
+    gen.add_argument("--only", choices=["foot", "hyprland", "btop", "waybar", "power_panel", "user-panel", "desktop-icons", "wofi-context-menu", "system-dialogs", "wofi-apps", "wofi-style", "dunst"], help="limita generación/comprobación a un componente")
+    gen.add_argument("--verbose", action="store_true")
+    a=sub.add_parser(
+        "apply",
+        help="aplica componentes aprobados",
+        description="Aplicá solo uno o varios componentes aprobados.",
+        epilog="Ejemplos:\n  theme apply --only dunst,wofi --accept-diff\n  theme apply --only system-dialogs",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    selection=a.add_mutually_exclusive_group(required=True)
+    selection.add_argument(
+        "--only",
+        metavar="COMPONENTES",
+        help="lista separada por comas; valores permitidos: foot,hyprland,btop,dunst,wofi,wofi-apps,waybar,power_panel,user-panel,desktop-icons,wofi-context-menu,system-dialogs",
+    )
+    selection.add_argument(
+        "--all",
+        action="store_true",
+        help="aplica todo lo aprobado (equivale a --only foot,dunst,wofi)",
+    )
+    a.add_argument("--accept-diff", action="store_true", help="acepta explícitamente el diff del perfil")
+    a.add_argument("--config", type=Path, help="perfil TOML alternativo; no reemplaza theme.toml")
+    a.add_argument("--verbose", action="store_true")
+    revert_parser=sub.add_parser("revert"); revert_parser.add_argument("--verbose", action="store_true")
+    profile=sub.add_parser("profile", help="guarda, carga, compara y aplica perfiles completos")
+    profile_actions=profile.add_subparsers(dest="profile_action", required=True)
+    profile_actions.add_parser("list", help="lista perfiles de usuario y marca el actual")
+    profile_save_parser=profile_actions.add_parser("save", help="guarda theme.toml actual")
+    profile_save_parser.add_argument("name", help="nombre simple del perfil")
+    profile_save_parser.add_argument("--force", action="store_true", help="reemplaza un perfil existente")
+    profile_load_parser=profile_actions.add_parser("load", help="carga un perfil en theme.toml sin aplicar archivos")
+    profile_load_parser.add_argument("name", help="nombre del perfil")
+    profile_load_parser.add_argument("--force", action="store_true", help="descarta cambios actuales sin guardar")
+    profile_diff_parser=profile_actions.add_parser("diff", help="muestra variables distintas respecto del perfil")
+    profile_diff_parser.add_argument("name", help="nombre del perfil")
+    profile_apply_parser=profile_actions.add_parser("apply", help="aplica todos los componentes permitidos")
+    profile_apply_parser.add_argument("--accept-diff", action="store_true", required=True,
+                                      help="confirma la aplicación de las diferencias")
+    args=ap.parse_args()
+    VERBOSE = getattr(args, "verbose", False)
+    if args.cmd in {"accent", "background"}:
+        if args.revert:
+            try:
+                revert(expected_operation={"accent", "background"})
+                return 0
+            except (ValueError, OSError, KeyError, RuntimeError, json.JSONDecodeError) as e:
+                print(f"theme: error: {e}", file=sys.stderr)
+                return 2
+        if not args.color:
+            ap.error(f"theme {args.cmd}: indicá #RRGGBB" if args.cmd == "accent" else "theme background: indicá #RRGGBB")
+        try:
+            apply_color_command(args.cmd, args.color, dry_run=args.dry_run, only=args.only)
+            return 0
+        except (ValueError, OSError) as e:
+            print(f"theme: error: {e}", file=sys.stderr)
+            return 2
+        except (RuntimeError, KeyError, tomllib.TOMLDecodeError) as e:
+            print(f"theme: error: {e}", file=sys.stderr)
+            return 1
+    STATE.mkdir(parents=True, exist_ok=True)
+    try:
+        if args.cmd=="get":
+            cfg=load_config(); validate(cfg)
+            warn_schema_conflicts(cfg)
+            key=resolve_variable(args.variable); print(f"{key} = {at(cfg,key)}")
+        elif args.cmd=="set": set_value(args.variable,args.value)
+        elif args.cmd=="generate":
+            result=call_generator(args.check, only=args.only, verbose=args.verbose)
+            print(result.stdout, end="")
+            if result.returncode: return result.returncode
+        elif args.cmd=="apply": apply(args.only,args.all,args.accept_diff,args.config)
+        elif args.cmd=="profile": return profile_command(args)
+        else: revert()
+    except (ValueError, OSError, KeyError, tomllib.TOMLDecodeError, RuntimeError) as e:
+        print(f"theme: error: {e}",file=sys.stderr); return 2
+    return 0
+
+if __name__=="__main__": raise SystemExit(main())

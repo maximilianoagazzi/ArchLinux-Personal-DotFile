@@ -1,0 +1,10 @@
+firefox
+steam
+spotify-launcher
+code
+dolphin
+kate
+okular
+gwenview
+mpv
+kcalc

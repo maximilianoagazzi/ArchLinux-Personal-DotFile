@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -u
+
+slot="${1:-}"
+case "$slot" in
+    [1-6]) ;;
+    *) printf '%s\n' '{"text":"","tooltip":"","class":["empty"]}'; exit 0 ;;
+esac
+
+signature="${HYPRLAND_INSTANCE_SIGNATURE:-}"
+case "$signature" in
+    ''|*[!A-Za-z0-9_-]*) printf '%s\n' '{"text":"","tooltip":"","class":["empty"]}'; exit 0 ;;
+esac
+
+state="${XDG_RUNTIME_DIR:-/tmp}/waybar-window-toggle/instances/$signature/slots.jsonl"
+if [[ ! -s "$state" ]]; then
+    "$HOME/.local/bin/waybar-window-toggle" prepare >/dev/null 2>&1 || true
+    "$HOME/.local/bin/waybar-window-toggle" daemon-start >/dev/null 2>&1 || true
+fi
+
+line=$(sed -n "${slot}p" "$state" 2>/dev/null || true)
+if [[ -n "$line" ]]; then
+    printf '%s\n' "$line"
+else
+    printf '%s\n' '{"text":"","tooltip":"","class":["empty"]}'
+fi

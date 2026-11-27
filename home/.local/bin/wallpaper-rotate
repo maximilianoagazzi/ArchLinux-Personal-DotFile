@@ -1,0 +1,215 @@
+#!/usr/bin/env bash
+set -u
+
+output="Virtual-1"
+interval=30
+wallpapers=(
+    "$HOME/Pictures/Wallpapers/f1.png"
+    "$HOME/Pictures/Wallpapers/f2.png"
+    "$HOME/Pictures/Wallpapers/Shinobu_-Kanao-y-Kanae.gif"
+    "$HOME/Pictures/Wallpapers/kamado-nezuko-kimesu-no-yaiba-desktop-wallpaperwaifu.com.gif"
+)
+index=0
+daemon_pid=""
+timer_pid=""
+
+state_dir="$HOME/.local/state/wallpaper-rotate"
+log_file="$state_dir/wallpaper-rotate.log"
+
+mkdir -p "$state_dir" 2>/dev/null || true
+chmod 700 "$state_dir" 2>/dev/null || true
+
+trim_log() {
+    [[ -f "$log_file" ]] || return 0
+    chmod 600 "$log_file" 2>/dev/null || true
+    local lines
+    lines=$(wc -l < "$log_file" 2>/dev/null || printf '0')
+    if (( lines > 200 )); then
+        local tmp="${log_file}.tmp.$$"
+        if tail -n 150 "$log_file" > "$tmp" 2>/dev/null; then
+            chmod 600 "$tmp" 2>/dev/null || true
+            mv -f "$tmp" "$log_file" 2>/dev/null || rm -f "$tmp"
+        else
+            rm -f "$tmp"
+        fi
+    fi
+}
+
+log_event() {
+    printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S%z')" "$*" >> "$log_file" 2>/dev/null || return 0
+    local lines
+    lines=$(wc -l < "$log_file" 2>/dev/null || printf '0')
+    if (( lines > 200 )); then
+        trim_log
+    fi
+}
+
+log_error() {
+    log_event "$*"
+    printf 'wallpaper-rotate: %s\n' "$*" >&2
+}
+
+trim_log
+: >> "$log_file" 2>/dev/null || true
+chmod 600 "$log_file" 2>/dev/null || true
+
+lock_dir="${XDG_RUNTIME_DIR:-/tmp}"
+instance="${HYPRLAND_INSTANCE_SIGNATURE:-${XDG_SESSION_ID:-default}}"
+lock_file="$lock_dir/wallpaper-rotate-${UID}-${instance}.lock"
+
+log_event "start pid=$$ instance=${instance} session=${XDG_SESSION_ID:-?} display=${WAYLAND_DISPLAY:-?}"
+
+cleanup_stale_locks() {
+    local active lock name old_instance
+    command -v hyprctl >/dev/null 2>&1 || return 0
+    active="$(hyprctl instances 2>/dev/null | sed -n 's/^instance \(.*\):$/\1/p')"
+    [[ -n "$active" ]] || return 0
+
+    shopt -s nullglob
+    for lock in "$lock_dir"/wallpaper-rotate-"$UID"-*.lock; do
+        name="${lock##*/}"
+        old_instance="${name#wallpaper-rotate-$UID-}"
+        old_instance="${old_instance%.lock}"
+        if grep -Fxq "$old_instance" <<< "$active"; then
+            continue
+        fi
+        if flock -n "$lock" true 2>/dev/null; then
+            rm -f "$lock"
+            log_event "stale lock removed: $lock"
+        fi
+    done
+}
+
+cleanup_legacy_lock() {
+    local legacy="$lock_dir/wallpaper-rotate-${UID}.lock"
+    [[ -e "$legacy" ]] || return 0
+    if flock -n "$legacy" true 2>/dev/null; then
+        rm -f "$legacy"
+        log_event "stale legacy lock removed: $legacy"
+    else
+        log_event "legacy lock still held: $legacy"
+    fi
+}
+
+cleanup_stale_locks
+cleanup_legacy_lock
+
+if ! exec 9>>"$lock_file"; then
+    log_error "could not open lock file $lock_file"
+    exit 1
+fi
+
+if ! flock -n 9; then
+    holder_pid="$(head -n1 "$lock_file" 2>/dev/null | tr -cd '0-9' || true)"
+    holder="desconocido"
+    if [[ -n "$holder_pid" ]] && kill -0 "$holder_pid" 2>/dev/null; then
+        holder_cmd="$(tr '\0' ' ' < "/proc/$holder_pid/cmdline" 2>/dev/null || true)"
+        holder="pid=$holder_pid cmd=${holder_cmd:-?}"
+    elif [[ -n "$holder_pid" ]]; then
+        holder="pid=$holder_pid (no activo)"
+    fi
+    log_event "lock occupied: $lock_file; holder=$holder"
+    exit 0
+fi
+
+printf '%s\n' "$$" > "$lock_file" 2>/dev/null || true
+chmod 600 "$lock_file" 2>/dev/null || true
+log_event "lock acquired: $lock_file"
+
+cleanup() {
+    if [[ -n "$timer_pid" ]]; then
+        kill "$timer_pid" 2>/dev/null || true
+        wait "$timer_pid" 2>/dev/null || true
+    fi
+    if [[ -n "$daemon_pid" ]]; then
+        log_event "stopping daemon pid=$daemon_pid"
+        kill "$daemon_pid" 2>/dev/null || true
+        wait "$daemon_pid" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
+trap 'exit 0' INT TERM
+
+ensure_daemon() {
+    if awww query >/dev/null 2>&1; then
+        return 0
+    fi
+
+    if [[ -n "$daemon_pid" ]] && ! kill -0 "$daemon_pid" 2>/dev/null; then
+        log_event "daemon not alive: pid=$daemon_pid"
+        daemon_pid=""
+    fi
+    if [[ -z "$daemon_pid" ]]; then
+        log_event "daemon starting"
+        awww-daemon --no-cache --quiet 9>&- &
+        daemon_pid=$!
+        log_event "daemon started: pid=$daemon_pid"
+    fi
+
+    for _ in {1..100}; do
+        if awww query >/dev/null 2>&1; then
+            return 0
+        fi
+        if [[ -n "$daemon_pid" ]] && ! kill -0 "$daemon_pid" 2>/dev/null; then
+            log_event "daemon exited before ready: pid=$daemon_pid"
+            daemon_pid=""
+            return 1
+        fi
+        sleep 0.1
+    done
+    log_event "daemon did not become ready after 10s"
+    return 1
+}
+
+show_wallpaper() {
+    local wallpaper="$1"
+    local attempt
+    for attempt in {1..5}; do
+        if awww img --outputs "$output" --resize crop --transition-type none "$wallpaper"; then
+            return 0
+        fi
+        log_error "failed to display $wallpaper (attempt $attempt)"
+        ensure_daemon || true
+        sleep 1
+    done
+    return 1
+}
+
+# Sleep in small steps so a dead daemon is detected and restarted promptly.
+wait_interval() {
+    local remaining=$interval
+    while ((remaining > 0)); do
+        sleep 1 9>&- &
+        timer_pid=$!
+        wait "$timer_pid" || true
+        timer_pid=""
+        remaining=$((remaining - 1))
+        if ! awww query >/dev/null 2>&1; then
+            log_event "daemon query failed during interval; will restart"
+            return 1
+        fi
+    done
+    return 0
+}
+
+while true; do
+    if ! ensure_daemon; then
+        log_error "awww-daemon did not become ready"
+        sleep 5
+        continue
+    fi
+
+    wallpaper="${wallpapers[$index]}"
+    if ! show_wallpaper "$wallpaper"; then
+        index=$(((index + 1) % ${#wallpapers[@]}))
+        sleep 1
+        continue
+    fi
+
+    if ! wait_interval; then
+        # Keep the same image: the daemon died while waiting, so restore it.
+        continue
+    fi
+
+    index=$(((index + 1) % ${#wallpapers[@]}))
+done

@@ -1,0 +1,118 @@
+# Perfil inicial: conserva las paletas distintas y reproduce la apariencia activa.
+[profile]
+name = "waybar-dark-original"
+
+[ui]
+palette = "Catppuccin Mocha"
+alpha_window = 0.91
+alpha_terminal = 0.95
+alpha_hover = 0.62
+alpha_border = 0.91
+alpha_border_strong = 0.91
+alpha_tooltip = 0.98
+alpha_input = 0.96
+radius_panel_px = 14
+radius_dunst_px = 12
+border_width_wofi_px = 2
+radius_control_px = 10
+radius_wofi_window_px = 8
+radius_apps_panel_px = 15.5
+radius_apps_input_px = 8.5
+border_width_px = 1
+font = "Adwaita Sans"
+font_size_base_px = 13
+font_size_apps_px = 11.7
+font_wofi = "CaskaydiaCove Nerd Font"
+font_wofi_size_px = 18
+font_dunst_size_px = 11
+
+[ui.colors]
+rosewater = "#f5e0dc"
+flamingo = "#f2cdcd"
+pink = "#f5c2e7"
+mauve = "#cba6f7"
+red = "#f38ba8"
+maroon = "#eba0ac"
+peach = "#fab387"
+yellow = "#f9e2af"
+green = "#a6e3a1"
+teal = "#94e2d5"
+sky = "#89dceb"
+sapphire = "#74c7ec"
+blue = "#89b4fa"
+lavender = "#b4befe"
+text = "#cdd6f4"
+subtext1 = "#bac2de"
+subtext0 = "#a6adc8"
+overlay2 = "#9399b2"
+overlay1 = "#7f849c"
+overlay0 = "#6c7086"
+surface2 = "#585b70"
+surface1 = "#45475a"
+surface0 = "#313244"
+base = "#1e1e2e"
+mantle = "#181825"
+crust = "#11111b"
+
+[terminal]
+palette = "Mocha Purple Neutral"
+background = "#211e2a"
+magenta = "#b18cc8"
+bright_magenta = "#cba9df"
+cursor = "#bea3d2"
+selection = "#493953"
+selection_text = "#ffffff"
+
+[window_border]
+active_start = "#7fd6ff"
+active_end = "#a9b8ff"
+inactive = "#45506c"
+active_alpha = "ee"
+inactive_alpha = "aa"
+
+[blur]
+blur_enabled = true
+blur_size = 3
+blur_passes = 1
+
+[system_dialog]
+background = "#211e2a"
+text = "#e4e5e8"
+accent = "#bea3d2"
+surface = "#292a30"
+border = "#34353b"
+hover = "#34353b"
+alpha = 0.91
+entry_alpha = 0.94
+button_alpha = 0.78
+radius_px = 12
+control_radius_px = 8
+font = "Adwaita Sans"
+font_fallback = "Noto Sans"
+font_size_px = 11.7
+
+
+[waybar]
+border_enabled = true
+background = "#11111b"
+alpha = 0.94
+status_alpha = 0.96
+border = "#45475a"
+border_alpha = 0.8
+status_border_alpha = 0.9
+radius_px = 14
+font = "Adwaita Sans"
+
+[power_panel]
+background = "#11111b"
+alpha = 0.98
+border = "#45475a"
+border_alpha = 0.90
+radius_px = 9
+tooltip_radius_px = 8
+font = "Adwaita Sans"
+hover = "#45475a"
+hover_alpha = 0.85
+active = "#585b70"
+active_alpha = 0.90
+text = "#cdd6f4"

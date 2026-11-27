@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+runtime_dir=${XDG_RUNTIME_DIR:-/tmp}
+lock_file="$runtime_dir/wofi-menu-${UID}.lock"
+umask 077
+exec 9<>"$lock_file"
+flock -n 9 || exit 0
+: >"$lock_file"
+printf '%s\n' "$$" >&9
+
+# Get active-window border colors from the shared palette.
+source "$HOME/.config/palette/palette.conf"
+for color in "$PALETTE_BORDER_ACTIVE_START" "$PALETTE_BORDER_ACTIVE_END"; do
+  [[ "$color" =~ ^#[[:xdigit:]]{6}$ ]] || exit 1
+done
+
+css_template="$HOME/.config/wofi/apps.css"
+position_config="$HOME/.config/waybar/popup-position.conf"
+source "$position_config"
+[[ "$POPUP_LEFT" =~ ^[0-9]+$ && "$POPUP_TOP" =~ ^[0-9]+$ \
+   && "$WAYBAR_HEIGHT" =~ ^[0-9]+$ && "$POPUP_YOFFSET" =~ ^-?[0-9]+$ \
+   && "$WAYBAR_POSITION" =~ ^(top|bottom)$ ]] || exit 1
+case "$WAYBAR_POSITION:$POPUP_LOCATION" in
+  top:top_left|bottom:bottom_left) ;;
+  *) printf 'wofi-open: inconsistent popup position in %s\n' "$position_config" >&2; exit 1 ;;
+esac
+if [[ "$WAYBAR_POSITION" == bottom ]]; then
+  [[ "${POPUP_WOFI_BASE_MARGIN:-}" =~ ^[0-9]+$ ]] || {
+    printf 'wofi-open: missing bottom Wofi margin in %s\n' "$position_config" >&2; exit 1;
+  }
+  wofi_yoffset=$((-POPUP_WOFI_BASE_MARGIN))
+else
+  wofi_yoffset=$POPUP_YOFFSET
+fi
+conf_tmp=$(mktemp --suffix=.conf "/tmp/wofi-apps-conf-${UID}.XXXXXX")
+style_tmp=$(mktemp --suffix=.css "/tmp/wofi-apps-style-${UID}.XXXXXX")
+stamp_tmp=
+child_pid=
+cleanup() {
+  rm -f "$style_tmp" "$conf_tmp"
+  [[ -z "$stamp_tmp" ]] || rm -f "$stamp_tmp"
+  : >"$lock_file" 2>/dev/null || true
+}
+terminate_child() {
+  trap - TERM INT HUP
+  if [[ -n "$child_pid" ]]; then
+    kill -TERM -- "-$child_pid" 2>/dev/null || true
+    wait "$child_pid" 2>/dev/null || true
+  fi
+  exit 143
+}
+trap cleanup EXIT
+trap terminate_child TERM INT HUP
+sed \
+  -e "s|__PALETTE_BORDER_ACTIVE_START__|${PALETTE_BORDER_ACTIVE_START}|g" \
+  -e "s|__PALETTE_BORDER_ACTIVE_END__|${PALETTE_BORDER_ACTIVE_END}|g" \
+  "$css_template" >"$style_tmp"
+sed \
+  -e "s/^xoffset=.*/xoffset=${POPUP_LEFT}/" \
+  -e "s/^yoffset=.*/yoffset=${wofi_yoffset}/" \
+  -e "s/^location=.*/location=${POPUP_LOCATION}/" \
+  "$HOME/.config/wofi/apps.conf" >"$conf_tmp"
+
+setsid env \
+  WOFI_APPS_LOCK_HELD=1 \
+  PATH="$HOME/.local/bin:$PATH" \
+  python3 "$HOME/.local/bin/wofi-apps-menu" \
+  --conf "$conf_tmp" --style "$style_tmp" &
+child_pid=$!
+wait "$child_pid"

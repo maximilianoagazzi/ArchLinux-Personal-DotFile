@@ -1,0 +1,322 @@
+{
+  "custom/launcher": {
+    "format": "Apps",
+    "tooltip": false,
+    "on-click": "/home/maxi/.local/bin/wofi-apps-toggle"
+  },
+  "image#arch": {
+    "path": "/usr/share/pixmaps/archlinux-logo.svg",
+    "size": 20,
+    "interval": 86400,
+    "tooltip": false,
+    "on-click": "/home/maxi/.local/bin/waybar-user-panel"
+  },
+  "image#search": {
+    "path": "/home/maxi/.config/waybar/icons/search.png",
+    "size": 20,
+    "interval": 86400,
+    "tooltip": true,
+    "tooltip-format": "Search apps",
+    "on-click": "/home/maxi/.local/bin/wofi-apps-toggle"
+  },
+  "group/left": {
+    "orientation": "horizontal",
+    "modules": [
+      "image#arch",
+      "image#search",
+      "group/workspaces"
+    ]
+  },
+  "group/spotify": {
+    "orientation": "horizontal",
+    "modules": [
+      "custom/spotify-info",
+      "custom/spotify-prev",
+      "custom/spotify-play",
+      "custom/spotify-next",
+      "custom/spotify-mute"
+    ]
+  },
+  "custom/spotify-prev": {
+    "exec": "/home/maxi/.local/bin/waybar-spotify render prev",
+    "return-type": "json",
+    "interval": 2,
+    "hide-empty-text": true,
+    "on-click": "/home/maxi/.local/bin/waybar-spotify previous",
+    "tooltip": false
+  },
+  "custom/spotify-info": {
+    "exec": "/home/maxi/.local/bin/waybar-spotify-marquee",
+    "return-type": "json",
+    "max-length": 21,
+    "hide-empty-text": true,
+    "tooltip": true
+  },
+  "custom/spotify-play": {
+    "exec": "/home/maxi/.local/bin/waybar-spotify render play",
+    "return-type": "json",
+    "interval": 2,
+    "hide-empty-text": true,
+    "on-click": "/home/maxi/.local/bin/waybar-spotify play-pause",
+    "tooltip": false
+  },
+  "custom/spotify-next": {
+    "exec": "/home/maxi/.local/bin/waybar-spotify render next",
+    "return-type": "json",
+    "interval": 2,
+    "hide-empty-text": true,
+    "on-click": "/home/maxi/.local/bin/waybar-spotify next",
+    "tooltip": false
+  },
+  "custom/spotify-mute": {
+    "exec": "/home/maxi/.local/bin/waybar-spotify render mute",
+    "return-type": "json",
+    "interval": 2,
+    "hide-empty-text": true,
+    "on-click": "/home/maxi/.local/bin/waybar-spotify mute",
+    "tooltip": false
+  },
+  "group/workspaces": {
+    "orientation": "horizontal",
+    "drawer": {
+      "transition-duration": 180,
+      "children-class": "workspace-drawer-hidden",
+      "click-to-reveal": false,
+      "transition-left-to-right": true
+    },
+    "modules": [
+      "custom/workspace-current",
+      "custom/workspace-1",
+      "custom/workspace-2",
+      "custom/workspace-3",
+      "custom/workspace-4",
+      "custom/workspace-5"
+    ]
+  },
+  "custom/workspace-current": {
+    "exec": "/home/maxi/.local/bin/waybar-workspaces current",
+    "return-type": "json",
+    "interval": 1,
+    "tooltip": false,
+    "on-scroll-up": "/home/maxi/.local/bin/waybar-workspaces scroll up",
+    "on-scroll-down": "/home/maxi/.local/bin/waybar-workspaces scroll down"
+  },
+  "wlr/taskbar": {
+    "format": "{icon}",
+    "icon-size": 16,
+    "tooltip-format": "{title}",
+    "on-click": "minimize-raise",
+    "on-click-middle": "close"
+  },
+  "group/wins": {
+    "orientation": "horizontal",
+    "modules": [
+      "custom/win1",
+      "custom/win2",
+      "custom/win3",
+      "custom/win4",
+      "custom/win5",
+      "custom/win6"
+    ]
+  },
+  "custom/win1": {
+    "exec": "/home/maxi/.local/bin/waybar-window-slot 1",
+    "return-type": "json",
+    "signal": 8,
+    "interval": "once",
+    "hide-empty-text": true,
+    "on-click": "/home/maxi/.local/bin/waybar-window-toggle toggle 1"
+  },
+  "custom/win2": {
+    "exec": "/home/maxi/.local/bin/waybar-window-slot 2",
+    "return-type": "json",
+    "signal": 8,
+    "interval": "once",
+    "hide-empty-text": true,
+    "on-click": "/home/maxi/.local/bin/waybar-window-toggle toggle 2"
+  },
+  "custom/win3": {
+    "exec": "/home/maxi/.local/bin/waybar-window-slot 3",
+    "return-type": "json",
+    "signal": 8,
+    "interval": "once",
+    "hide-empty-text": true,
+    "on-click": "/home/maxi/.local/bin/waybar-window-toggle toggle 3"
+  },
+  "custom/win4": {
+    "exec": "/home/maxi/.local/bin/waybar-window-slot 4",
+    "return-type": "json",
+    "signal": 8,
+    "interval": "once",
+    "hide-empty-text": true,
+    "on-click": "/home/maxi/.local/bin/waybar-window-toggle toggle 4"
+  },
+  "custom/win5": {
+    "exec": "/home/maxi/.local/bin/waybar-window-slot 5",
+    "return-type": "json",
+    "signal": 8,
+    "interval": "once",
+    "hide-empty-text": true,
+    "on-click": "/home/maxi/.local/bin/waybar-window-toggle toggle 5"
+  },
+  "custom/win6": {
+    "exec": "/home/maxi/.local/bin/waybar-window-slot 6",
+    "return-type": "json",
+    "signal": 8,
+    "interval": "once",
+    "hide-empty-text": true,
+    "on-click": "/home/maxi/.local/bin/waybar-window-toggle toggle 6"
+  },
+  "tray": {
+    "icon-size": 16,
+    "spacing": 6,
+    "show-passive-items": true
+  },
+  "group/status": {
+    "orientation": "horizontal",
+    "modules": [
+      "cpu",
+      "memory"
+    ]
+  },
+  "group/system": {
+    "orientation": "horizontal",
+    "modules": [
+      "group/status",
+      "clock",
+      "custom/power"
+    ]
+  },
+  "group/network": {
+    "orientation": "horizontal",
+    "drawer": {
+      "transition-duration": 180,
+      "children-class": "network-drawer-hidden",
+      "click-to-reveal": false,
+      "transition-left-to-right": false
+    },
+    "modules": [
+      "network",
+      "hyprland/language",
+      "tray"
+    ]
+  },
+  "hyprland/language": {
+    "format": "⌨ {shortDescription}",
+    "keyboard-name": "at-translated-set-2-keyboard",
+    "on-click": "hyprctl switchxkblayout at-translated-set-2-keyboard next"
+  },
+  "group/volume": {
+    "orientation": "horizontal",
+    "drawer": {
+      "transition-duration": 180,
+      "children-class": "volume-drawer-hidden",
+      "click-to-reveal": false,
+      "transition-left-to-right": false
+    },
+    "modules": [
+      "pulseaudio",
+      "pulseaudio/slider"
+    ]
+  },
+  "pulseaudio/slider": {
+    "min": 0,
+    "max": 100,
+    "orientation": "horizontal"
+  },
+  "pulseaudio": {
+    "format": "{icon} {volume}%",
+    "format-muted": " {volume}%",
+    "format-icons": {
+      "default": [
+        "",
+        ""
+      ]
+    },
+    "min-length": 6,
+    "align": 0.5,
+    "scroll-step": 5,
+    "on-click": "pactl set-sink-mute @DEFAULT_SINK@ toggle",
+    "tooltip-format": "{desc}"
+  },
+  "cpu": {
+    "format": "⚙ {usage}%",
+    "tooltip": true
+  },
+  "memory": {
+    "format": "▤ {}%",
+    "tooltip": true
+  },
+  "network": {
+    "format-wifi": "{icon}",
+    "format-ethernet": "{icon}",
+    "format-linked": "{icon}",
+    "format-disconnected": "{icon}",
+    "format-disabled": "{icon}",
+    "format-icons": {
+      "wifi": "",
+      "ethernet": "",
+      "linked": "",
+      "disconnected": "",
+      "disabled": "",
+      "default": ""
+    },
+    "tooltip": true,
+    "tooltip-format": "{ifname} via {gwaddr}"
+  },
+  "clock": {
+    "format": "{:%H:%M}",
+    "tooltip-format": "<big>{:%Y %B}</big>\n<tt><small>{calendar}</small></tt>",
+    "format-alt": "{:%Y-%m-%d}"
+  },
+  "custom/power": {
+    "format": "⏻",
+    "tooltip": false,
+    "on-click": "wlogout --protocol layer-shell"
+  },
+  "custom/workspace-1": {
+    "exec": "/home/maxi/.local/bin/waybar-workspaces render 1",
+    "return-type": "json",
+    "interval": 1,
+    "tooltip": false,
+    "on-click": "/home/maxi/.local/bin/waybar-workspaces switch 1",
+    "on-scroll-up": "/home/maxi/.local/bin/waybar-workspaces scroll up",
+    "on-scroll-down": "/home/maxi/.local/bin/waybar-workspaces scroll down"
+  },
+  "custom/workspace-2": {
+    "exec": "/home/maxi/.local/bin/waybar-workspaces render 2",
+    "return-type": "json",
+    "interval": 1,
+    "tooltip": false,
+    "on-click": "/home/maxi/.local/bin/waybar-workspaces switch 2",
+    "on-scroll-up": "/home/maxi/.local/bin/waybar-workspaces scroll up",
+    "on-scroll-down": "/home/maxi/.local/bin/waybar-workspaces scroll down"
+  },
+  "custom/workspace-3": {
+    "exec": "/home/maxi/.local/bin/waybar-workspaces render 3",
+    "return-type": "json",
+    "interval": 1,
+    "tooltip": false,
+    "on-click": "/home/maxi/.local/bin/waybar-workspaces switch 3",
+    "on-scroll-up": "/home/maxi/.local/bin/waybar-workspaces scroll up",
+    "on-scroll-down": "/home/maxi/.local/bin/waybar-workspaces scroll down"
+  },
+  "custom/workspace-4": {
+    "exec": "/home/maxi/.local/bin/waybar-workspaces render 4",
+    "return-type": "json",
+    "interval": 1,
+    "tooltip": false,
+    "on-click": "/home/maxi/.local/bin/waybar-workspaces switch 4",
+    "on-scroll-up": "/home/maxi/.local/bin/waybar-workspaces scroll up",
+    "on-scroll-down": "/home/maxi/.local/bin/waybar-workspaces scroll down"
+  },
+  "custom/workspace-5": {
+    "exec": "/home/maxi/.local/bin/waybar-workspaces render 5",
+    "return-type": "json",
+    "interval": 1,
+    "tooltip": false,
+    "on-click": "/home/maxi/.local/bin/waybar-workspaces switch 5",
+    "on-scroll-up": "/home/maxi/.local/bin/waybar-workspaces scroll up",
+    "on-scroll-down": "/home/maxi/.local/bin/waybar-workspaces scroll down"
+  }
+}

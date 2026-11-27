@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+runtime_dir=${XDG_RUNTIME_DIR:-/tmp}
+lock_file="$runtime_dir/wofi-menu-${UID}.lock"
+umask 077
+exec 9<>"$lock_file"
+flock -n 9 || exit 1
+: >"$lock_file"
+printf '%s\n' "$$" >&9
+
+child_pid=
+cleanup() {
+  : >"$lock_file" 2>/dev/null || true
+}
+terminate_child() {
+  trap - TERM INT HUP
+  if [[ -n "$child_pid" ]]; then
+    kill -TERM -- "-$child_pid" 2>/dev/null || true
+    wait "$child_pid" 2>/dev/null || true
+  fi
+  exit 143
+}
+trap cleanup EXIT
+trap terminate_child TERM INT HUP
+
+setsid /usr/bin/wofi "$@" &
+child_pid=$!
+wait "$child_pid"

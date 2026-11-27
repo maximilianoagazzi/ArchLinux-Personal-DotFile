@@ -1,0 +1,147 @@
+#!/bin/bash
+# Revert the Waybar user panel introduced on 2026-10-31.
+#
+# Default behavior:
+#   - saves the current (new) files in a quarantine directory
+#   - restores the exact Waybar, Hyprland and Dunst files from the sealed backup
+#   - removes the one-shot panel binary and its source/style directory
+#   - removes the user Dunst config only if it did not exist before the change
+#   - reloads Hyprland/Dunst and restarts Waybar
+#
+# Usage:
+#   waybar-user-panel-revert
+#   waybar-user-panel-revert --dry-run
+#
+# The pre-change backup is:
+#   ~/.local/share/waybar-user-panel-backup-20261031-210440
+
+set -euo pipefail
+
+BACKUP="${WAYBAR_USER_PANEL_BACKUP:-$HOME/.local/share/waybar-user-panel-backup-20261031-210440}"
+STAMP="$(date +%Y%m%d-%H%M%S)"
+QUARANTINE="$HOME/.local/share/waybar-user-panel-revert-$STAMP"
+DRY_RUN=0
+
+if [ "${1:-}" = "--dry-run" ]; then
+    DRY_RUN=1
+elif [ "$#" -gt 0 ]; then
+    echo "usage: $(basename "$0") [--dry-run]" >&2
+    exit 2
+fi
+
+run() {
+    if [ "$DRY_RUN" -eq 1 ]; then
+        printf '[dry-run] %q' "$1"
+        shift
+        printf ' %q' "$@"
+        printf '\n'
+    else
+        "$@"
+    fi
+}
+
+copy_if_exists() {
+    local source="$1"
+    local target="$2"
+    if [ -e "$source" ]; then
+        run mkdir -p "$(dirname "$target")"
+        run cp -a "$source" "$target"
+    fi
+}
+
+if [ ! -d "$BACKUP" ]; then
+    echo "backup not found: $BACKUP" >&2
+    exit 1
+fi
+
+if [ ! -f "$BACKUP/config/waybar/config" ] \
+    || [ ! -f "$BACKUP/config/waybar/modules.json" ] \
+    || [ ! -f "$BACKUP/config/waybar/style.css" ] \
+    || [ ! -f "$BACKUP/config/hypr/hyprland.lua" ]; then
+    echo "backup is incomplete: $BACKUP" >&2
+    exit 1
+fi
+
+echo "Reverting Waybar user panel"
+echo "  backup:     $BACKUP"
+echo "  quarantine: $QUARANTINE"
+
+# Keep the current implementation available in case the rollback itself needs
+# to be undone.  These copies are made before the restore below.
+if [ "$DRY_RUN" -eq 0 ]; then
+    mkdir -p "$QUARANTINE"/config/waybar "$QUARANTINE"/config/hypr \
+             "$QUARANTINE"/config/dunst "$QUARANTINE"/local-bin
+fi
+copy_if_exists "$HOME/.config/waybar/config" "$QUARANTINE/config/waybar/config"
+copy_if_exists "$HOME/.config/waybar/modules.json" "$QUARANTINE/config/waybar/modules.json"
+copy_if_exists "$HOME/.config/waybar/style.css" "$QUARANTINE/config/waybar/style.css"
+copy_if_exists "$HOME/.config/waybar/user-panel" "$QUARANTINE/config/waybar/user-panel"
+copy_if_exists "$HOME/.config/hypr/hyprland.lua" "$QUARANTINE/config/hypr/hyprland.lua"
+copy_if_exists "$HOME/.config/dunst/dunstrc" "$QUARANTINE/config/dunst/dunstrc"
+copy_if_exists "$HOME/.local/bin/waybar-user-panel" "$QUARANTINE/local-bin/waybar-user-panel"
+copy_if_exists "$HOME/.local/bin/waybar-user-panel-revert" "$QUARANTINE/local-bin/waybar-user-panel-revert"
+if [ "$DRY_RUN" -eq 0 ]; then
+    cp -a "$BACKUP/FILES_CREATED_BY_THIS_CHANGE.txt" "$QUARANTINE/" 2>/dev/null || true
+    printf '%s\n' "$BACKUP" > "$QUARANTINE/PRE_CHANGE_BACKUP.txt"
+fi
+
+# Remove the feature's files first.  The Waybar config restore below also
+# removes the image module from the bar.
+run rm -f "$HOME/.local/bin/waybar-user-panel"
+run rm -rf "$HOME/.config/waybar/user-panel"
+run rm -f "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/waybar-user-panel.lock"
+
+# Restore the original files byte-for-byte.
+run cp -p "$BACKUP/config/waybar/config" "$HOME/.config/waybar/config"
+run cp -p "$BACKUP/config/waybar/modules.json" "$HOME/.config/waybar/modules.json"
+run cp -p "$BACKUP/config/waybar/style.css" "$HOME/.config/waybar/style.css"
+run cp -p "$BACKUP/config/hypr/hyprland.lua" "$HOME/.config/hypr/hyprland.lua"
+
+# The user Dunst config did not exist before this change.  If it did exist,
+# the backup contains the previous file and it is restored instead.
+if [ -f "$BACKUP/config/dunst/dunstrc.was-absent" ]; then
+    run rm -f "$HOME/.config/dunst/dunstrc"
+else
+    run cp -p "$BACKUP/config/dunst/dunstrc" "$HOME/.config/dunst/dunstrc"
+fi
+
+# Apply the restored compositor configuration.
+if command -v hyprctl >/dev/null 2>&1; then
+    run hyprctl reload
+fi
+
+# Reload Dunst after replacing/removing its user config.  A service restart is
+# more deterministic than reloading when the config file itself was removed.
+if command -v systemctl >/dev/null 2>&1 \
+    && systemctl --user is-active --quiet dunst.service 2>/dev/null; then
+    run systemctl --user restart dunst.service
+fi
+
+# Restart Waybar so the restored modules and CSS are in effect.
+if command -v waybar >/dev/null 2>&1; then
+    if pgrep -x waybar >/dev/null 2>&1; then
+        run pkill -x waybar
+        run sleep 0.4
+    fi
+    if [ "$DRY_RUN" -eq 0 ]; then
+        setsid -f waybar >/dev/null 2>&1
+        sleep 0.8
+    else
+        echo '[dry-run] setsid -f waybar >/dev/null 2>&1'
+    fi
+fi
+
+if [ "$DRY_RUN" -eq 0 ]; then
+    printf '%s\n' "$QUARANTINE" > "$HOME/.local/share/waybar-user-panel-last-revert.txt"
+    echo
+    echo "Rollback complete."
+    echo "  Original files: $BACKUP"
+    echo "  Reverted files: $QUARANTINE"
+    echo
+    echo "No package was installed by this feature, so no package removal is needed."
+    echo "If gsimplecal was installed manually later, remove it with:"
+    echo "  sudo pacman -Rns gsimplecal"
+else
+    echo
+    echo "Dry run only; nothing was changed."
+fi

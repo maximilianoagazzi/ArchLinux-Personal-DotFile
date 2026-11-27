@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# uuctl's two menus are plain dmenu lists. Use the stock wofi binary:
+# - /usr/lib/wofi-apps/wofi is the patched Wofi Apps grid; it is not for uuctl.
+# - wofi-locked backgrounds wofi and loses stdin, leaving these menus empty.
+#
+# Default invocations and -a/--all use the themed sized menu. The geometry
+# lives in ~/.config/wofi/uuctl-menu.conf. A custom menu command supplied by
+# the user is forwarded unchanged.
+self_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+menu="$self_dir/uuctl-wofi-menu"
+args=()
+for arg in "$@"; do
+  case "$arg" in
+    -a|--all) args+=("$arg") ;;
+    -h|--help) exec /usr/bin/uuctl "$@" ;;
+    *) exec /usr/bin/uuctl "$@" ;;
+  esac
+done
+
+exec /usr/bin/uuctl "${args[@]}" "$menu" -p

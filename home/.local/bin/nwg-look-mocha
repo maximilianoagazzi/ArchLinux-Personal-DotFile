@@ -1,0 +1,3 @@
+#!/bin/sh
+# Launch nwg-look with its separate neutral GTK3 theme; Dolphin stays MochaPurple.
+exec env GTK_THEME=MochaNeutral /usr/bin/nwg-look "$@"

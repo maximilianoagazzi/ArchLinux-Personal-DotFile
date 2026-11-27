@@ -1,0 +1,3 @@
+# No hay dependencias AUR para la configuración preparada.
+# wofi-apps-fixed-header es un paquete local, no AUR; su receta está en
+# src/wofi-apps-fixed-header/ y se construye con makepkg -si desde ese directorio.

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+action=${1:?expected minimize, maximize, or close}
+address=$(/usr/bin/hyprctl -j activewindow | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin).get("address", ""))')
+[[ $address =~ ^0x[0-9a-fA-F]+$ ]] || exit 0
+
+case "$action" in
+    minimize)
+        exec /home/maxi/.local/bin/waybar-window-toggle minimize "$address"
+        ;;
+    maximize)
+        exec /usr/bin/hyprctl dispatch "hl.dsp.window.fullscreen({mode=\"maximized\", action=\"toggle\", window=\"address:$address\"})"
+        ;;
+    close)
+        exec /usr/bin/hyprctl dispatch "hl.dsp.window.close({window=\"address:$address\"})"
+        ;;
+    *)
+        echo "Unknown window action: $action" >&2
+        exit 2
+        ;;
+esac
