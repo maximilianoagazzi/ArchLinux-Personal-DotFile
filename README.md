@@ -1,6 +1,7 @@
 # ArchLinux-Personal-DotFile
 
 *Todo esto fue creado por la IA*
+
 Configuración personal de Arch Linux/Hyprland: scripts propios, fuentes del tema, plantillas, configuración de Hyprland/Waybar/Wofi y las fuentes de los helpers locales. El repositorio se organiza así:
 
 ```text
