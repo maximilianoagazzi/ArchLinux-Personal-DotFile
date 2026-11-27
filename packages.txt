@@ -1,4 +1,7 @@
 # Explicit runtime/build dependencies used by staged scripts/configuration; Arch official repos.
+adwaita-cursors
+adwaita-fonts
+adwaita-icon-theme
 awww
 base-devel
 btop
@@ -9,10 +12,12 @@ fastfetch
 ffmpeg
 foot
 gawk
+gnu-free-fonts
 grep
 grim
 gtk-layer-shell
 gtk3
+gtk4
 hyprland
 hyprpaper
 hyprpm
@@ -21,6 +26,7 @@ less
 libnotify
 librsvg
 network-manager-applet
+noto-fonts
 nwg-look
 openssh
 otf-font-awesome
@@ -29,15 +35,21 @@ polkit-kde-agent
 procps-ng
 python
 python-gobject
+qt6-base
+qt6-declarative
+qt6-svg
+sddm
 sed
 slurp
 spotify-launcher
 steam
+ttf-cascadia-code-nerd
 util-linux
 waybar
 wireplumber
 wofi
 xdg-desktop-portal-hyprland
+xdg-user-dirs
 xdg-utils
 xorg-xprop
 xwayland-satellite

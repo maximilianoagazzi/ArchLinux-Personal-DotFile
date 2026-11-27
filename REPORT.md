@@ -9,15 +9,19 @@
 - `install.sh --apply` ofrece crear los symlinks de compatibilidad de `xwayland-satellite` y Wofi; no sobrescribe destinos existentes.
 - Se retiró el wrapper local de `fastfetch`; el paquete oficial `fastfetch` permanece en `packages.txt`.
 - `steam-xwayland` y `spotify-launcher` se movieron a `vm-workarounds/.local/bin/`, fuera del payload normal. `--with-vm-workarounds` los previsualiza en dry-run y, con `--apply`, pide confirmación explícita.
+- Se añadieron los dos temas GTK locales, ambos `settings.ini` y `system/sddm/` con la configuración de SDDM y fuentes QML/SVG. Los archivos del sistema SDDM requieren instalación manual y quedan fuera de `home/`.
+- `packages.txt` se amplió a 54 paquetes con dependencias de GTK/apariencia, SDDM/Qt y `xdg-user-dirs`.
 - La auditoría no encontró otros scripts del repositorio que invoquen esos dos wrappers por ruta. Se usan manualmente en el flujo de la VM.
-- Se actualizaron `README.md`, este informe y `MANIFEST.sha256`.
+- Se actualizaron `README.md` conservando sus líneas introductorias existentes, este informe y `MANIFEST.sha256`.
 
 ## Inventario y despliegue
 
 - `home/.local/bin/`: 31 archivos activos.
 - `vm-workarounds/.local/bin/`: 2 wrappers opcionales de VM.
-- Payload normal: 70 archivos; con `--with-vm-workarounds`: 72.
-- `packages.txt`: 42 paquetes oficiales, incluido `fastfetch`; `packages-aur.txt` no contiene paquetes; `packages-optional.txt` contiene 10 aplicaciones de conveniencia.
+- `home/.local/share/themes/`: 4 archivos GTK locales; settings GTK3/GTK4: 2 archivos.
+- `system/sddm/`: 15 archivos de configuración y fuentes QML/SVG/texto, sin capturas, README de trabajo, TTF no usado ni productos de build; no es payload de `install.sh`.
+- Payload normal: 76 archivos; con `--with-vm-workarounds`: 78.
+- `packages.txt`: 54 paquetes oficiales, incluido `fastfetch`; `packages-aur.txt` no contiene paquetes; `packages-optional.txt` contiene 10 aplicaciones de conveniencia.
 - `generated-snapshot/` contiene copias de referencia y queda fuera del despliegue.
 
 ### Workarounds de VM
@@ -29,6 +33,20 @@
 ### Ajustes identificados en `hyprland.lua`
 
 El archivo no se modificó. El README documenta los ajustes y sus líneas: monitor/resolución (25-30), variables de cursor (64-66), prevención de saltos del puntero (149-151), animaciones descritas como ajustadas para VM (178-182), regla de arrastre XWayland (377-390) e integración del portapapeles VirtualBox (491). `hyprland.lua` no define `WLR_NO_HARDWARE_CURSORS` ni `LIBGL_ALWAYS_SOFTWARE`; las variables de render por software están en los wrappers opcionales. Sombras, blur y animaciones generales también se señalan como posibles ajustes de rendimiento con `llvmpipe`.
+
+### Dependencias reales de apariencia
+
+- `generate.py` no produce `MochaPurple` ni `MochaNeutral`; se versionan los resultados GTK (un `index.theme` y `gtk-3.0/gtk.css` por tema), sin `.bak*`.
+- `settings.ini` GTK3/GTK4 elige `Adwaita`, iconos/cursor `Adwaita`, `Adwaita Sans 11` y cursor tamaño 13. Hyprland usa tema Adwaita y tamaño 15. Las variantes GTK Mocha se copian como archivos locales y no son propiedad de paquetes.
+- `pacman -Qo` confirmó: Adwaita Sans → `adwaita-fonts`; FreeSans/FreeMono → `gnu-free-fonts`; Font Awesome 7 → `otf-font-awesome`; iconos Adwaita → `adwaita-icon-theme`; cursores Adwaita → `adwaita-cursors`. Los temas GTK base Adwaita están soportados por `gtk3`/`gtk4`.
+- `fc-list` no muestra Noto Sans ni CaskaydiaCove Nerd Font; `fc-match` cae en FreeSans para ambos. Se añadieron `noto-fonts` y `ttf-cascadia-code-nerd` para cubrir el fallback CSS y el nombre declarado en `theme.toml` (este último campo hoy no lo consume `generate.py`). `otf-font-awesome` ya estaba listado; `gnu-free-fonts`, `adwaita-fonts`, iconos y cursor se agregaron.
+- Los archivos actuales de Mocha, GTK `settings.ini`, override SDDM y tema bajo `/usr/local/share` no tienen propietario de paquete según `pacman -Qo`; son archivos locales. Para las familias ausentes, `pacman -Ss` confirma disponibles `noto-fonts` y `ttf-cascadia-code-nerd`.
+- `sddm` depende de `qt6-base` y `qt6-declarative`; el tema requiere el módulo `QtQuick` (`qt6-declarative`), `SddmComponents` (`sddm`) y el plugin SVG (`qt6-svg`). No importa `Qt5Compat` ni `QtGraphicalEffects`, por lo que no se añadió `qt6-5compat` como requisito directo. El QML usa Adwaita Sans.
+- También se añadieron `sddm`, `gtk4` y `xdg-user-dirs`. En el equipo de origen `sddm.service` está habilitado y activo.
+
+### SDDM
+
+El tema fuente `~/src/sddm-mocha-login/theme` se comparó con el instalado bajo `/usr/local/share/sddm/themes/mocha-neutral-login`; el override actual es `/etc/sddm.conf.d/10-mocha-neutral.conf` con `ThemeDir=/usr/local/share/sddm/themes`. Se incluyeron fuentes QML/SVG/texto y el override en `system/sddm/`; se dejaron fuera capturas, README de trabajo y el TTF Open Sans no referenciado. El README documenta instalación manual con `sudo` y `systemctl enable sddm.service`. `install.sh` no instala ni modifica estos archivos del sistema.
 
 ## Procedencia de `wofi-apps-fixed-header`
 
@@ -53,8 +71,9 @@ La consulta de paquetes instalada mostró versión `1.5.3-10`, `Unknown Packager
 Las comprobaciones finales registradas para este árbol son:
 
 - `bash -n install.sh` y dry-run por defecto: **PASS**.
-- Dry-run en HOME temporal: 70 archivos del payload normal; con `--with-vm-workarounds`, los mismos 70 más 2 líneas `WOULD INSTALL VM`: **PASS**.
-- Apply en HOME temporal con confirmación afirmativa: 70 archivos normales y 2 workarounds instalados. Con respuesta negativa: se instalaron los 70 normales y ninguno de VM: **PASS**.
+- Dry-run en HOME temporal: 76 archivos del payload normal, incluidos `home/.local/share/themes/` y ambos settings GTK; con `--with-vm-workarounds`, los mismos 76 más 2 líneas `WOULD INSTALL VM`: **PASS**.
+- Apply en HOME temporal con confirmación afirmativa: 76 archivos normales y 2 workarounds instalados. Con respuesta negativa: se instalaron los 76 normales y ninguno de VM; sin TTY también se omitieron los VM: **PASS**.
+- `system/sddm/` no aparece en el payload de `install.sh`; su destino requiere la instalación manual documentada.
 - El snapshot no se despliega; no hay binarios ELF ni archivos `.bak*` en el árbol.
 - `MANIFEST.sha256`: todos los hashes verificados; incluye todos los archivos salvo el propio manifiesto.
 - El archivo de backups histórico se conserva sin modificaciones: 219 entradas verificadas en el archivo `ArchLinux-Personal-DotFile-backups-20261127.tar.zst`.
@@ -76,9 +95,9 @@ La tabla incluye tamaños en bytes de todos los archivos. `generated-snapshot/` 
 | Ruta relativa | Bytes |
 |---|---:|
 | `.gitignore` | 802 |
-| `MANIFEST.sha256` | 10427 |
-| `README.md` | 13141 |
-| `REPORT.md` | 11623 |
+| `MANIFEST.sha256` | 12994 |
+| `README.md` | 17673 |
+| `REPORT.md` | 16251 |
 | `generated-snapshot/home/.config/btop/themes/mocha-purple.theme` | 1345 |
 | `generated-snapshot/home/.config/desktop-icons/style.css` | 1864 |
 | `generated-snapshot/home/.config/dunst/dunstrc` | 2079 |
@@ -93,6 +112,8 @@ La tabla incluye tamaños en bytes de todos los archivos. `generated-snapshot/` 
 | `generated-snapshot/home/.config/wofi-apps/context-menu.css` | 785 |
 | `generated-snapshot/home/.config/wofi/apps.css` | 4372 |
 | `generated-snapshot/home/.config/wofi/style.css` | 4363 |
+| `home/.config/gtk-3.0/settings.ini` | 502 |
+| `home/.config/gtk-4.0/settings.ini` | 233 |
 | `home/.config/hypr/app-modes.lua` | 3941 |
 | `home/.config/hypr/hyprland.lua` | 23643 |
 | `home/.config/hypr/hyprpaper.conf` | 137 |
@@ -163,16 +184,35 @@ La tabla incluye tamaños en bytes de todos los archivos. `generated-snapshot/` 
 | `home/.local/bin/workspace-window-selector` | 18020 |
 | `home/.local/bin/workspace-window-selector-ui` | 28661 |
 | `home/.local/bin/workspace-window-selector.css` | 246 |
+| `home/.local/share/themes/MochaNeutral/gtk-3.0/gtk.css` | 9535 |
+| `home/.local/share/themes/MochaNeutral/index.theme` | 248 |
+| `home/.local/share/themes/MochaPurple/gtk-3.0/gtk.css` | 5720 |
+| `home/.local/share/themes/MochaPurple/index.theme` | 237 |
 | `install.sh` | 10601 |
 | `packages-aur.txt` | 216 |
 | `packages-optional.txt` | 75 |
-| `packages.txt` | 511 |
+| `packages.txt` | 666 |
 | `src/desktop-icons/build.sh` | 442 |
 | `src/desktop-icons/desktop-icons.c` | 77517 |
 | `src/wofi-apps-fixed-header/PKGBUILD` | 1842 |
 | `src/wofi-apps-fixed-header/uninstall/protected-packages.txt` | 524 |
 | `src/wofi-apps-fixed-header/uninstall/wofi-apps-uninstall-root` | 2920 |
 | `src/wofi-apps-fixed-header/wofi-apps-context-menu.patch` | 72663 |
+| `system/sddm/10-mocha-neutral.conf` | 74 |
+| `system/sddm/themes/mocha-neutral-login/LICENSE` | 645 |
+| `system/sddm/themes/mocha-neutral-login/Main.qml` | 20811 |
+| `system/sddm/themes/mocha-neutral-login/assets/avatar-placeholder.svg` | 777 |
+| `system/sddm/themes/mocha-neutral-login/assets/chevron.svg` | 189 |
+| `system/sddm/themes/mocha-neutral-login/assets/power.svg` | 223 |
+| `system/sddm/themes/mocha-neutral-login/assets/reboot.svg` | 249 |
+| `system/sddm/themes/mocha-neutral-login/components/SpButton.qml` | 3565 |
+| `system/sddm/themes/mocha-neutral-login/components/SpClock.qml` | 934 |
+| `system/sddm/themes/mocha-neutral-login/images/ic_arrow_drop_down_white_24px.svg` | 178 |
+| `system/sddm/themes/mocha-neutral-login/images/ic_power_settings_new_white_24px.svg` | 372 |
+| `system/sddm/themes/mocha-neutral-login/images/ic_refresh_white_24px.svg` | 366 |
+| `system/sddm/themes/mocha-neutral-login/images/ic_warning_white_24px.svg` | 214 |
+| `system/sddm/themes/mocha-neutral-login/metadata.desktop` | 281 |
+| `system/sddm/themes/mocha-neutral-login/theme.conf` | 10 |
 | `vm-workarounds/.local/bin/spotify-launcher` | 252 |
 | `vm-workarounds/.local/bin/steam-xwayland` | 2364 |
 <!-- TREE:END -->

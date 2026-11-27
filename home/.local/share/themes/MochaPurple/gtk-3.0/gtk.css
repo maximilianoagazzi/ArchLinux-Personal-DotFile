@@ -1,0 +1,301 @@
+/* MochaPurple: dark GTK3 theme for nwg-look and nm-connection-editor.
+ * Palette source: ~/.config/palette/palette.conf
+ * Base widget theme: Adwaita dark (built into GTK3).
+ * Only the surfaces/accents below are changed.
+ */
+
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
+
+@define-color mp_bg #181825;
+@define-color mp_bg_alt #1e1a2b;
+@define-color mp_view #14101f;
+@define-color mp_surface #313244;
+@define-color mp_surface_hover #45475a;
+@define-color mp_text #e6e0f0;
+@define-color mp_text_muted #a6adc8;
+@define-color mp_text_dim #6c7086;
+@define-color mp_accent #b4befe;
+@define-color mp_accent_alt #cba6f7;
+@define-color mp_blue #89b4fa;
+@define-color mp_selection #4a3b6b;
+@define-color mp_selection_text #f5edff;
+@define-color mp_red #f38ba8;
+@define-color mp_green #a6e3a1;
+@define-color mp_yellow #f9e2af;
+
+/* Standard GTK names, for widgets/cell renderers that query them directly. */
+@define-color theme_bg_color #181825;
+@define-color theme_base_color #14101f;
+@define-color theme_fg_color #e6e0f0;
+@define-color theme_text_color #e6e0f0;
+@define-color theme_selected_bg_color #b4befe;
+@define-color theme_selected_fg_color #14101f;
+@define-color theme_unfocused_bg_color #181825;
+@define-color theme_unfocused_fg_color #e6e0f0;
+@define-color theme_unfocused_base_color #14101f;
+@define-color theme_unfocused_text_color #e6e0f0;
+@define-color theme_unfocused_selected_bg_color #b4befe;
+@define-color theme_unfocused_selected_fg_color #14101f;
+
+/* Core window surfaces */
+window,
+window.background,
+.background {
+  background-color: @mp_bg;
+  background-image: none;
+  color: @mp_text;
+}
+
+headerbar,
+.titlebar,
+headerbar.titlebar {
+  background-color: @mp_bg_alt;
+  background-image: none;
+  color: @mp_text;
+  border-color: @mp_surface;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+headerbar label,
+headerbar tab,
+headerbar button,
+.titlebar label {
+  color: @mp_text;
+}
+
+headerbar button {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+headerbar button:hover {
+  background-color: @mp_surface;
+}
+
+headerbar button:checked {
+  background-color: @mp_selection;
+  color: @mp_selection_text;
+}
+
+/* Views, sidebars and lists */
+.view,
+treeview.view,
+treeview,
+list,
+list row,
+iconview,
+textview,
+textview text,
+flowbox,
+flowboxchild {
+  background-color: @mp_view;
+  background-image: none;
+  color: @mp_text;
+}
+
+treeview.view:hover,
+list row:hover,
+iconview:hover,
+flowboxchild:hover {
+  background-color: @mp_bg_alt;
+  background-image: none;
+}
+
+treeview.view:selected,
+treeview.view:selected:focus,
+treeview.view:selected:backdrop,
+treeview.view cell:selected,
+.view:selected,
+list row:selected,
+list row:selected:focus,
+row:selected,
+iconview:selected,
+flowboxchild:selected {
+  background-color: @mp_accent;
+  background-image: none;
+  color: @mp_view;
+}
+
+/* Buttons */
+button,
+button.flat {
+  background-color: @mp_bg_alt;
+  background-image: none;
+  color: @mp_text;
+  border-color: @mp_surface_hover;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+button:hover {
+  background-color: @mp_selection;
+  border-color: @mp_accent;
+}
+
+button:active,
+button:checked {
+  background-color: @mp_selection;
+  color: @mp_selection_text;
+  border-color: @mp_accent_alt;
+}
+
+button:disabled {
+  color: @mp_text_dim;
+}
+
+/* Entries and combo boxes */
+entry,
+spinbutton,
+combobox button.combo {
+  background-color: @mp_view;
+  background-image: none;
+  color: @mp_text;
+  border-color: @mp_surface_hover;
+  box-shadow: none;
+}
+
+entry:focus,
+spinbutton:focus {
+  border-color: @mp_accent;
+}
+
+entry selection {
+  background-color: @mp_selection;
+  color: @mp_selection_text;
+}
+
+/* Notebook tabs */
+notebook > header {
+  background-color: @mp_bg;
+  border-color: @mp_surface;
+}
+
+notebook > header > tabs > tab {
+  background-color: @mp_bg;
+  color: @mp_text_muted;
+}
+
+notebook > header > tabs > tab:checked {
+  background-color: @mp_bg_alt;
+  color: @mp_accent;
+  border-color: @mp_accent;
+}
+
+/* Menus, popovers and tooltips */
+menu,
+menubar,
+popover,
+popover.background,
+tooltip,
+tooltip.background {
+  background-color: @mp_bg_alt;
+  color: @mp_text;
+  border-color: @mp_surface_hover;
+}
+
+menuitem:hover,
+menu menuitem:hover {
+  background-color: @mp_selection;
+  color: @mp_selection_text;
+}
+
+tooltip label {
+  color: @mp_text;
+}
+
+/* Selection */
+selection {
+  background-color: @mp_selection;
+  color: @mp_selection_text;
+}
+
+/* Scrollbars */
+scrollbar slider {
+  background-color: @mp_surface_hover;
+  border-color: @mp_surface_hover;
+}
+
+scrollbar slider:hover {
+  background-color: @mp_accent_alt;
+}
+
+/* Scales, switches and progress */
+scale trough {
+  background-color: @mp_surface;
+}
+
+scale highlight {
+  background-color: @mp_accent;
+  background-image: none;
+}
+
+scale slider {
+  background-color: @mp_accent_alt;
+  background-image: none;
+  border-color: @mp_accent_alt;
+}
+
+switch {
+  background-color: @mp_surface;
+}
+
+switch:checked {
+  background-color: @mp_accent;
+}
+
+switch slider {
+  background-color: @mp_text;
+}
+
+progressbar trough {
+  background-color: @mp_surface;
+}
+
+progressbar progress {
+  background-color: @mp_accent;
+  background-image: none;
+}
+
+/* Checks, radios and separators */
+check,
+radio {
+  background-color: @mp_view;
+  background-image: none;
+  border-color: @mp_surface_hover;
+  color: @mp_view;
+}
+
+check:checked,
+radio:checked {
+  background-color: @mp_accent;
+  background-image: none;
+  border-color: @mp_accent;
+  box-shadow: inset 0 0 0 3px @mp_view;
+  color: @mp_view;
+}
+
+separator {
+  background-color: @mp_surface;
+}
+
+/* Links and status colors */
+link,
+*:link {
+  color: @mp_blue;
+}
+
+.error,
+.error label {
+  color: @mp_red;
+}
+
+.success,
+.success label {
+  color: @mp_green;
+}
+
+.warning,
+.warning label {
+  color: @mp_yellow;
+}

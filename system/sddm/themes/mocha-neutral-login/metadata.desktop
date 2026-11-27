@@ -1,0 +1,11 @@
+[SddmGreeterTheme]
+Name=Mocha Neutral Login (Preview)
+Description=Custom centered greeter matching the Mocha Purple Neutral desktop palette
+Author=maxi
+License=CC0-1.0
+Type=sddm-theme
+Version=0.1
+MainScript=Main.qml
+ConfigFile=theme.conf
+Theme-Id=mocha-neutral-login
+Theme-API=2.0

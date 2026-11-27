@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=MochaNeutral
+Comment=Neutral charcoal GTK theme for nwg-look and nm-connection-editor
+Encoding=UTF-8
+
+[X-GNOME-Metatheme]
+GtkTheme=MochaNeutral
+MetacityTheme=Adwaita
+IconTheme=Adwaita
+CursorTheme=Adwaita

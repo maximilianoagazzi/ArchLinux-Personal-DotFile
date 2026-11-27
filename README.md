@@ -6,6 +6,7 @@ Configuración personal de Arch Linux/Hyprland: scripts propios, fuentes del tem
 
 ```text
 home/                 configuración que instala install.sh
+system/sddm/          tema/config de SDDM para instalación manual; no se despliega
 vm-workarounds/       parches opcionales para la VM (no se instalan por defecto)
 src/                  fuentes y recetas de los helpers locales
 generated-snapshot/   copias de referencia de salidas generadas; no se despliega
@@ -52,6 +53,42 @@ Después de desplegar, `generated-snapshot/` conserva copias de referencia de la
 - `packages-optional.txt`: aplicaciones de uso cotidiano para instalar manualmente; no son requisitos del tema.
 
 Ninguna lista se instala automáticamente. `fastfetch` se usa desde el paquete oficial y no tiene wrapper local. `mpvpaper` está instalado en la máquina de origen, pero ningún script o configuración lo invoca; la rotación de wallpaper usa `awww`/`awww-daemon`.
+
+## Temas GTK, fuentes, iconos y cursor
+
+`home/.local/share/themes/MochaPurple/` y `MochaNeutral/` contienen los resultados GTK (cada uno con `index.theme` y `gtk-3.0/gtk.css`), y `home/.config/gtk-3.0/settings.ini` / `gtk-4.0/settings.ini` conservan los ajustes actuales. `install.sh` ya recorre recursivamente todo `home/`; por tanto, estos cuatro archivos de tema y los dos `settings.ini` se despliegan con el mismo dry-run, backup y confirmación de conflictos que el resto del payload.
+
+`home/.config/theme/generate.py` **no genera los temas GTK**: sus salidas incluyen los CSS de Waybar/Wofi y otros componentes, pero no `MochaPurple` ni `MochaNeutral`. Por eso se versionan aquí los resultados GTK completos, no una plantilla de generación inexistente. Se excluyeron los archivos `.bak*` que estaban junto a los temas.
+
+La auditoría de fuentes y apariencia encontró:
+
+| Uso/configuración | Resolución comprobada | Paquete Arch |
+| --- | --- | --- |
+| `Adwaita Sans` en `theme.toml`, GTK y el QML de SDDM | `fc-list` → `/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf`; `pacman -Qo` → `adwaita-fonts` | `adwaita-fonts` |
+| `Noto Sans` como fallback en CSS de Waybar/Wofi/diálogos | No está en `fc-list`; `fc-match` cae actualmente en `FreeSans` | `noto-fonts` |
+| `FreeSans` / `FreeMono` como fallback y para `monospace` | `fc-match monospace` → `/usr/share/fonts/gnu-free/FreeMono.otf`; `pacman -Qo` → `gnu-free-fonts` | `gnu-free-fonts` |
+| `Font Awesome 7 Free Solid/Brands` en CSS de Waybar y paneles | `fc-list` → `/usr/share/fonts/OTF/`; `pacman -Qo` → `otf-font-awesome` | `otf-font-awesome` (ya estaba listado) |
+| `CaskaydiaCove Nerd Font` declarado en `theme.toml` | No está en `fc-list`; `fc-match` cae actualmente en `FreeSans`. El campo no es consumido por `generate.py` hoy | `ttf-cascadia-code-nerd` |
+| Cursor `Adwaita` (`XCURSOR_THEME`, tamaño 15 en `hyprland.lua`) | `pacman -Qo /usr/share/icons/Adwaita/cursors/left_ptr` → `adwaita-cursors` | `adwaita-cursors` |
+| Iconos `Adwaita` de los settings GTK y `dunstrc` | `pacman -Qo /usr/share/icons/Adwaita/index.theme` → `adwaita-icon-theme` | `adwaita-icon-theme` |
+| Tema GTK `Adwaita` de los settings actuales | Implementación GTK instalada (`gtk3` / `gtk4`); los ajustes piden `Adwaita`, no los temas Mocha | `gtk3`, `gtk4` |
+
+Los `index.theme` de Mocha también declaran iconos y cursor `Adwaita`. Los settings GTK copiados actualmente eligen `gtk-theme-name=Adwaita`, iconos/cursor `Adwaita`, fuente `Adwaita Sans 11` y tamaño de cursor 13; Hyprland exporta tamaño 15. Para activar uno de los estilos locales, selecciona `MochaPurple` o `MochaNeutral` desde tu herramienta GTK o cambia `gtk-theme-name` en ambos settings. Los archivos locales no pertenecen a un paquete según `pacman -Qo`; se proporcionan dentro de `home/`.
+
+## Tema SDDM (instalación manual)
+
+`system/sddm/` conserva una copia de `/etc/sddm.conf.d/10-mocha-neutral.conf` y las fuentes runtime del tema en `system/sddm/themes/mocha-neutral-login/` (QML, componentes, SVG, metadata y licencia; no incluye capturas, fuentes TTF sin uso ni salidas de build). El tema no se instala con `install.sh`, porque requiere privilegios y afecta al login del sistema.
+
+La configuración de esta máquina selecciona `mocha-neutral-login` con `ThemeDir=/usr/local/share/sddm/themes`; se comprobó que está instalado en `/usr/local/share/sddm/themes/mocha-neutral-login` (no en `/usr/share/sddm/themes`). Para instalarlo manualmente desde la raíz del repositorio, revisa/respalda primero los destinos existentes y ejecuta:
+
+```sh
+sudo install -d -m 0755 /usr/local/share/sddm/themes/mocha-neutral-login
+sudo cp -a system/sddm/themes/mocha-neutral-login/. /usr/local/share/sddm/themes/mocha-neutral-login/
+sudo install -D -m 0644 system/sddm/10-mocha-neutral.conf /etc/sddm.conf.d/10-mocha-neutral.conf
+sudo systemctl enable sddm.service
+```
+
+Hay que habilitar `sddm.service` para que SDDM sea el display manager al iniciar. El paquete `sddm` depende de `qt6-base` y `qt6-declarative`; el tema usa `QtQuick`/`SddmComponents` y SVG, por lo que se incluyen `qt6-declarative` y `qt6-svg`. `SddmComponents` lo provee `sddm`; no hay import de `Qt5Compat`/`QtGraphicalEffects`, así que `qt6-5compat` no es requisito directo del tema. El QML usa `Adwaita Sans`; se omitió el TTF Open Sans que venía en la carpeta de trabajo porque no lo referencia el QML.
 
 ## Paquete local `wofi-apps-fixed-header`
 
