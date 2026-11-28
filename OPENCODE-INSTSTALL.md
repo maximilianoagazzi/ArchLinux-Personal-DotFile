@@ -1,0 +1,18 @@
+CONTEXTO (agente nuevo, PC real, no la VM)
+Soy Maxi. Esta es mi PC real: Ryzen 7 5700, 32 GB, RTX 2060 (nvidia-open instalado), placa ASUS B450M. Arch recién instalado con archinstall en un SSD SATA de 480 GB (systemd-boot, kernel linux, ext4, zram, usuario maxi, teclado la-latin1 en consola). Mi Windows 11 está en un NVMe separado que está DESCONECTADO físicamente; Windows no se puede tocar bajo ninguna circunstancia. Vengo de una VM (Arch + Hyprland 0.56.2 con config en Lua, Waybar, Wofi, foot, sistema de temas "theme") y todo está en el repo ~/ArchLinux-Personal-DotFile (clonado, rama main, remoto SSH ya autenticado). Léete README.md, install.sh y packages.txt antes de actuar. Los paquetes de packages.txt ya fueron instalados con pacman (verifícalo con pacman -T). Hyprland todavía no se ha iniciado nunca en esta máquina.
+
+REGLAS (obligatorias)
+- PROHIBIDO tocar discos, particiones, arranque o EFI: nada de fdisk, parted, mkfs, wipefs, efibootmgr, bootctl, mount/umount de otros discos, ni nada sobre /dev/*, ni modificar /boot. Solo lectura sobre eso.
+- No puedes usar sudo (no tienes terminal interactiva). Cuando algo requiera sudo, imprime el comando exacto en un bloque, una línea por comando, sin && ni exit ni set -e, y espera a que yo lo ejecute en otra terminal y te pase el resultado.
+- Backup con checksum antes de modificar cualquier archivo existente; candidato aislado e instalable después de mi aprobación, con rollback.
+- No modifiques hyprland.lua, theme.toml ni ~/.local/bin/theme sin mi autorización explícita; propón el cambio como diff.
+- No hagas git commit ni push sin que yo lo pida.
+- NUNCA simules puntero ni pulses botones del panel de energía; no abras ni cierres aplicaciones para probar salvo que yo lo autorice.
+- Entrega siempre el INSTALL.md o los comandos completos dentro de tu respuesta, comandos uno por línea.
+
+TAREAS (en este orden; detente al final de cada fase y reporta)
+Fase A, solo lectura: reporta paquetes de packages.txt que falten (pacman -T), versión instalada de Hyprland (la VM usaba 0.56.2; si es 0.57 o superior, audita la compatibilidad de hyprland.lua, app-modes.lua, window-mode-memory, workspace-window-selector y su regla de capa window-switcher-blur y lista qué podría romperse), estado del driver NVIDIA (lsmod | grep nvidia, nvidia-smi, lspci -k, /proc/cmdline, entradas en /boot/loader/entries, MODULES en /etc/mkinitcpio.conf, /etc/modprobe.d), y estado de sddm.
+Fase B, preparar sin ejecutar sudo: pasos para compilar e instalar el Wofi parcheado (src/wofi-apps-fixed-header, makepkg -si), ./install.sh --dry-run y luego --apply --build, instalar y habilitar SDDM según system/sddm y el README, y generar los archivos con theme (o copiar generated-snapshot si hace falta). Antes de que Hyprland arranque por primera vez debe existir ~/.config/hypr/theme-generated.lua.
+Fase C, NVIDIA: propón (solo propón, como comandos para que yo los ejecute con sudo) los parámetros de kernel nvidia-drm.modeset=1 y nvidia_drm.fbdev=1 si hacen falta, los módulos tempranos en mkinitcpio y las variables de entorno para Hyprland, verificando contra la wiki de Arch y la de Hyprland.
+Fase D, hyprland.lua: lista cada línea específica de la VM (monitor/resolución, portapapeles de VirtualBox, cursor por software, variables de render, etc.; el README del repo tiene una sección con ellas) y prepara un candidato de hyprland.lua para hardware real en un bundle ~/.local/state/theme/review/<nombre>/ con backup, diff, rollback y SHA256SUMS. No lo instales.
+Empieza por la Fase A.
