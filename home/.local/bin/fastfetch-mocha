@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Lanza el diseño Mocha usando el binario oficial de fastfetch.
+exec /usr/bin/fastfetch "$@"
