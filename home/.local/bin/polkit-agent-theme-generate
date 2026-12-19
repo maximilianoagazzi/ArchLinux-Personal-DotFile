@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Generate a private GTK3 theme from the existing system_dialog TOML tokens."""
+
+import argparse
+import pathlib
+import re
+import tomllib
+
+
+def css_color(value: object, key: str) -> str:
+    if not isinstance(value, str) or not re.fullmatch(
+        r"#[0-9A-Fa-f]{3}(?:[0-9A-Fa-f]{3})?(?:[0-9A-Fa-f]{2})?", value
+    ):
+        raise SystemExit(f"{key} must be a CSS hex color, got {value!r}")
+    return value
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("theme_toml", type=pathlib.Path)
+parser.add_argument("gtk_css", type=pathlib.Path)
+args = parser.parse_args()
+
+with args.theme_toml.open("rb") as source:
+    theme = tomllib.load(source)
+    color = theme["color"]
+    dialog = theme["system_dialog"]
+
+background = css_color(color["base"], "color.base")
+text = css_color(dialog["text"], "system_dialog.text")
+
+css = f"""/* Generated from theme.toml; do not hand-edit. */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
+
+@define-color polkit_dialog_background {background};
+@define-color polkit_dialog_text {text};
+
+/* Keep Adwaita's layout, borders, padding and corner treatment. */
+window.background,
+dialog.background {{
+  background-color: @polkit_dialog_background;
+  color: @polkit_dialog_text;
+}}
+
+window.background label,
+dialog.background label,
+window.background entry,
+dialog.background entry,
+window.background button,
+dialog.background button {{
+  color: @polkit_dialog_text;
+}}
+"""
+
+args.gtk_css.parent.mkdir(parents=True, exist_ok=True)
+args.gtk_css.write_text(css, encoding="utf-8")
+print(f"color.base={background}")
+print(f"system_dialog.text={text}")
+print(f"generated={args.gtk_css}")

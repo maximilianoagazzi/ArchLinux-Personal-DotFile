@@ -11,6 +11,7 @@ base-devel
 bazaar
 btop
 decibels
+dolphin
 dunst
 efibootmgr
 egl-wayland
@@ -58,8 +59,6 @@ network-manager-applet
 networkmanager
 noto-fonts
 ntfs-3g
-nvidia-open
-nvidia-utils
 nwg-look
 openssh
 otf-font-awesome
@@ -71,6 +70,7 @@ pipewire-pulse
 playerctl
 polkit-gnome
 polkit-kde-agent
+python
 python-dbus
 python-gobject
 qt6-base

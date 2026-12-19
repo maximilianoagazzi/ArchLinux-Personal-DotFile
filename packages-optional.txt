@@ -1,4 +1,8 @@
 # Opcionales de uso personal: no forman parte del sistema base.
+# Según tu hardware (NVIDIA)
+# Instalá estos paquetes solo si tu equipo usa una GPU NVIDIA compatible.
+nvidia-open
+nvidia-utils
 # AUR
 # haguichi
 # logmein-hamachi
