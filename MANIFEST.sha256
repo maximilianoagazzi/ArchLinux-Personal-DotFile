@@ -31,7 +31,7 @@ ca7331e2fa00bb2d15a2ec0e4cd33958dfefe5de5ea9e775f9face41effb9275  ./home/.config
 d4ab38c0cd35ba69074a61b5a20033c42fa2f382b7a49f5f0c9407d70f88a47b  ./home/.config/systemd/user/polkit-gnome-agent.service
 0e45c2897b4ae31fc488005a9a7399f25f9e821178e4a8d14a3f56c5595da7d3  ./home/.config/theme/generate.py
 eb0c35da30d1091e4e817708b50e92e0f954eedb438e390d7bc9e358133d739b  ./home/.config/theme/profiles/phase9d-app-bars.toml
-e594ce9baeab32d6597c4fe5bb2a24266bad3a487d684d1a92a26cfb0c37fc36  ./home/.config/theme/profiles/user/mocha-purple.toml
+bed9c3bb690f6a6db1bff1e6b1c81f5ac74822bfedd7da791f4cc609b4654def  ./home/.config/theme/profiles/user/mocha-purple.toml
 777c6e60e90862a306201b6892ee6b5f0dd68208c56029cff6375a9b2f74e8ae  ./home/.config/theme/profiles/waybar-dark-original.toml
 6d7994b407e9aee2e140819cc6cf83088cb1e19fbc717fba26180bab990de970  ./home/.config/theme/README.md
 51753879bdd08ad4402584f22f0fd93e3e922469a488c280d2e50ed7e0da82ee  ./home/.config/theme/templates/btop.theme
@@ -170,9 +170,9 @@ bdbaa42537d1f735e13e584ca405c3be66a15cc7707edf1b4d08c8453a8b3596  ./home/.local/
 cba283c436f34097733217a770c55c237e488dc9e105ba216e9e4d61538189b9  ./install.sh
 f06868012729027fee3fcc165e0cf18754d7b0b457ff95eb06d3e5dfb23707a3  ./packages-aur.txt
 c422bc69124de4c1ae859e271a4bb7473239e9ddf2a8b4ded58f485716092104  ./packages-desktop-apps.md
-db50fe99c3522c8a5707a1d34bbe4df35a7a74329e2cc73471486c8e9b0764b8  ./packages-official.txt
+cbfab34ac0a0461d7bb0162b07feea19fe55175a45d86ebece76a9bca56aec13  ./packages-official.txt
 80ea8cb8bf79a323ecc2dc32b0c861472ae71d98d6fc017478a13159815df3ac  ./packages-optional.txt
-e1c939856e322da2be93330c6f2534c8bd42769184f33de1efa8a43a92b81fb9  ./packages.txt
+203eb184ae05d16bc04b1d99b2e9e2d9aada5965657a01da8bd9c186144cae97  ./packages.txt
 75b6c8ace2b2bf41f12c9df3f174d1a854d7049a304493206b339b344c8fef97  ./README.md
 33dd2817638c1bd7626b18309c7a4ee0ef8c6add83b4466a28e64a4d0db212f5  ./src/desktop-icons/build.sh
 3f4b80492a1c985164c8290079de1bfda9956a9c0095f1c2f82858306b5d4994  ./src/desktop-icons/desktop-icons.c

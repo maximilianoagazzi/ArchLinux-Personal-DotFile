@@ -1,7 +1,6 @@
 # Perfil inicial: conserva las paletas distintas y reproduce la apariencia activa.
 [profile]
-name = "unified-global-inherited"
-
+name = "mocha-purple"
 # Canonical roles. Legacy component names are resolved through theme_schema.py;
 # compatibility values below preserve every current generated RGB/alpha.
 [color]
@@ -44,10 +43,10 @@ critical_text = "#f5e0dc"
 
 [shell]
 accent = "#b4befe"
-background = "#1e1e2e"
-alpha_window = 0.90
-alpha_input = 0.96
-alpha_hover = 0.62
+background = "#211e2e"
+alpha_window = 0.9
+alpha_input = 0.80
+alpha_hover = 0.80
 alpha_tooltip = 0.98
 radius_panel_px = 14
 radius_dunst_px = 12
@@ -59,6 +58,21 @@ font = "Adwaita Sans"
 font_size_apps_px = 11.7
 font_size_dunst_px = 11
 
+[shell.surfaces]
+reference_background = "#211e2e"
+base_anchor = "#211e2e"
+surface0_anchor = "#313244"
+surface1_anchor = "#45475a"
+surface2_anchor = "#585b70"
+mantle_anchor = "#181825"
+crust_anchor = "#11111b"
+overlay0_anchor = "#6c7086"
+overlay1_anchor = "#7f849c"
+overlay2_anchor = "#9399b2"
+
+waybar_tooltip_anchor = "#1e1e2e"
+waybar_focus_window_anchor = "#211e2e"
+apps_tooltip_anchor = "#1e1e2e"
 [derived]
 # Historical section retained as the single canonical storage location.
 # `theme set tint.enabled/strength` are CLI aliases; no duplicate [tint] table.
@@ -71,15 +85,23 @@ accent = "#b4befe"
 palette = "Catppuccin Mocha"
 alpha_window = 0.9
 alpha_terminal = 0.9
-alpha_hover = 0.62
+alpha_hover = 0.8
 alpha_border = 0.9
 alpha_border_strong = 0.9
 alpha_tooltip = 0.98
-alpha_input = 0.96
+alpha_input = 0.8
 # Foreground used by GTK/Qt/KDE application surfaces. Kept separate from
 # color.text so panel/Waybar tokens can evolve without dimming app text.
 app_text = "#ffffff"
+app_background = "#211e2a"
 gtk4_blur = true
+# "global" preserves the existing component-specific surface until overridden.
+control_bg = "global"
+muted_text = "global"
+selection = "global"
+selection_text = "global"
+hover = "global"
+border = "global"
 radius_panel_px = 14
 radius_dunst_px = 12
 border_width_wofi_px = 2
@@ -172,7 +194,7 @@ ansi_bright7 = "#ffffff"
 [btop]
 # Empty preserves btop's inheritance of the terminal background.
 background = ""
-# "global" preserves the current ANSI/surface defaults for these areas.
+# "global" keeps each box tied to the palette role it uses today.
 cpu_box = "global"
 mem_box = "global"
 net_box = "global"
@@ -194,13 +216,15 @@ blur_size = 3
 blur_passes = 1
 
 [hyprland]
-bar_background = "#211e2a"
+bar_background = "@app_background"
 bar_alpha = 1.0
+bar_alpha_source = "window"
+bar_blur = true
 border_size = 2
 border_angle = 45
 rounding = 10
 rounding_power = 2
-bar_height = 18
+bar_height = 20
 bar_part_of_window = true
 bar_precedence_over_border = true
 bar_title_enabled = false
@@ -208,41 +232,46 @@ bar_text_size = 10
 bar_text_font = "Sans"
 bar_buttons_alignment = "right"
 bar_padding = 6
-bar_button_padding = 5
-button_size = 12
+bar_button_padding = 7
+button_size = 14
 
-# Window opacity shared by Hyprland's window rules. It multiplies the global
-# hyprland.bar_alpha for these windows and their hyprbars decorations.
+# Window opacity shared by Hyprland's window rules; Hyprland also multiplies it
+# into decorations. Explicit bar alpha sources below set the RGBA alpha before
+# that compositor multiplication.
 [hyprland.window_opacity]
 transparency-nwg-look = 1.0
 transparency-nm-connection-editor = 1.0
-transparency-firefox = 0.9
+# Firefox stays fully opaque (0 % transparency); tune its compositor opacity here.
+transparency-firefox = 1.0
 # Kirigami's auth panel has an opaque surface; compositor alpha exposes blur.
 transparency-polkit-agent = 0.9
 
-# Permanent per-app bar colors. Alpha remains global except explicitly sourced
-# from the terminal surface for Foot; no general per-app alpha overrides exist.
+# Permanent per-app bar colors. The global bar uses ui.alpha_window; app
+# overrides may source ui.alpha_window or ui.alpha_terminal explicitly.
 # `enabled = false` disables every app color and returns to the global bar.
-# Other apps use bar_alpha × matching Hyprland window opacity. Foot uses
-# bar_alpha × ui.alpha_terminal (its Hyprland window opacity is 1.0).
+# Foot keeps its terminal surface and terminal alpha; unqualified overrides
+# (Steam/Spotify, for example) continue to use hyprland.bar_alpha.
 [hyprland.bar_overrides]
 enabled = true
 
 [hyprland.bar_overrides.nwg_look]
 class = "^nwg-look$"
-bar_background = "@mantle"
+bar_background = "@app_background"
+alpha_source = "window"
 
 [hyprland.bar_overrides.nm_connection_editor]
 class = "^nm-connection-editor$"
-bar_background = "@crust"
+bar_background = "@app_background"
+alpha_source = "window"
 
 [hyprland.bar_overrides.firefox]
 class = "^firefox$"
-bar_background = "#ffffff"
+bar_background = "#1c1b22"
 
 [hyprland.bar_overrides.polkit]
 class = "^org\\.kde\\.polkit-kde-authentication-agent-1$"
-bar_background = "@background"
+bar_background = "@app_background"
+alpha_source = "window"
 
 [hyprland.bar_overrides.foot]
 class = "^foot$"
@@ -263,7 +292,9 @@ bar_background = "#2b2d31"
 
 [system_dialog]
 # "global" hereda ui.alpha_window / ui.alpha_input / ui.alpha_hover.
+background = "global"
 polkit_background = "global"
+text = "#e4e5e8"
 alpha = "global"
 entry_alpha = "global"
 button_alpha = "global"
@@ -344,18 +375,3 @@ radius_item_px = 8
 
 # All legacy paths are aliases to their sole editable profile location above.
 # Do not add duplicate [compat.*] values here.
-
-[shell.surfaces]
-reference_background = "#211e2e"
-base_anchor = "#211e2e"
-surface0_anchor = "#313244"
-surface1_anchor = "#45475a"
-surface2_anchor = "#585b70"
-mantle_anchor = "#181825"
-crust_anchor = "#11111b"
-overlay0_anchor = "#6c7086"
-overlay1_anchor = "#7f849c"
-overlay2_anchor = "#9399b2"
-waybar_tooltip_anchor = "#1e1e2e"
-waybar_focus_window_anchor = "#211e2e"
-apps_tooltip_anchor = "#1e1e2e"

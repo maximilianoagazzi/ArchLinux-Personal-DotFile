@@ -6,7 +6,6 @@ awww
 base-devel
 btop
 coreutils
-dolphin
 dunst
 fastfetch
 ffmpeg
