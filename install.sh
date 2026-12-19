@@ -3,7 +3,6 @@ set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 SOURCE="$ROOT/home"
-VM_SOURCE="$ROOT/vm-workarounds"
 SRC="$ROOT/src"
 
 DEPLOY_MODE=dry-run
@@ -11,22 +10,17 @@ DEPLOY=1
 EXPLICIT_DEPLOY=0
 BUILD=0
 BUILD_MODE=apply
-WITH_VM=0
 CC="${CC:-cc}"
 
 usage() {
   cat <<EOF
-Usage: $0 [--dry-run|--apply] [--build] [--with-vm-workarounds]
+Usage: $0 [--dry-run|--apply] [--build]
 
   (sin opciones)  Previsualiza el despliegue; no escribe nada.
   --dry-run       Igual que sin opciones; con --build previsualiza la compilación.
   --apply         Despliega home/ y crea los symlinks con confirmación.
   --build         Compila desktop-icons-instance, waybar-power-panel y waybar-user-panel
                   en ~/.local/bin. Sin --dry-run/--apply no despliega archivos.
-  --with-vm-workarounds
-                  Incluye vm-workarounds/ (parches de Steam y Spotify para la VM)
-                  en el despliegue. Sin --apply solo previsualiza; con --apply pide
-                  una confirmación explícita. No se instalan por defecto.
   -h, --help      Muestra esta ayuda.
 
 Los conflictos de archivos y binarios se preguntan con default "no"; sin TTY no
@@ -50,9 +44,6 @@ while (($#)); do
     --build)
       BUILD=1
       ;;
-    --with-vm-workarounds)
-      WITH_VM=1
-      ;;
     -h|--help)
       usage
       exit 0
@@ -72,16 +63,6 @@ fi
 
 [[ -d "$SOURCE" ]] || { printf 'Missing payload directory: %s\n' "$SOURCE" >&2; exit 1; }
 [[ -n "${HOME:-}" && "$HOME" == /* ]] || { printf 'HOME must be an absolute path\n' >&2; exit 1; }
-if ((WITH_VM)) && ((DEPLOY)); then
-  [[ -d "$VM_SOURCE" ]] || {
-    printf 'Missing VM workarounds directory: %s\n' "$VM_SOURCE" >&2
-    exit 1
-  }
-  [[ -n "$(find "$VM_SOURCE" -type f -print -quit)" ]] || {
-    printf 'VM workarounds directory is empty: %s\n' "$VM_SOURCE" >&2
-    exit 1
-  }
-fi
 
 if ((BUILD)); then
   for required in \
@@ -113,7 +94,6 @@ STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP_ROOT="$STATE_HOME/theme/backups/ArchLinux-Personal-DotFile-$STAMP"
 CHANGES=0
-VM_CHANGES=0
 SKIPPED=0
 LINKS=0
 BUILDS=0
@@ -121,27 +101,22 @@ BUILDS=0
 deploy_file() {
   local src="$1"
   local rel="$2"
-  local kind="$3"
-  local tag=""
-  if [[ "$kind" == vm ]]; then
-    tag=" VM"
-  fi
   local dest="$HOME/$rel"
 
   if [[ -f "$dest" && ! -L "$dest" ]] && cmp -s -- "$src" "$dest"; then
-    printf 'SAME%s   %s\n' "$tag" "$rel"
+    printf 'SAME   %s\n' "$rel"
     ((SKIPPED+=1))
     return 0
   fi
 
   if [[ -e "$dest" || -L "$dest" ]]; then
     if [[ "$DEPLOY_MODE" == dry-run ]]; then
-      printf 'CONFLICT%s (would ask; default no) %s\n' "$tag" "$rel"
+      printf 'CONFLICT (would ask; default no) %s\n' "$rel"
       ((SKIPPED+=1))
       return 0
     fi
     if [[ ! -t 0 ]]; then
-      printf 'SKIP%s   conflict (no TTY; not overwritten) %s\n' "$tag" "$rel"
+      printf 'SKIP   conflict (no TTY; not overwritten) %s\n' "$rel"
       ((SKIPPED+=1))
       return 0
     fi
@@ -149,12 +124,12 @@ deploy_file() {
     read -r -p "Replace $dest after backing it up? [y/N] " answer || true
     case "$answer" in
       y|Y|yes|YES) ;;
-      *) printf 'SKIP%s   conflict %s\n' "$tag" "$rel"; ((SKIPPED+=1)); return 0 ;;
+      *) printf 'SKIP   conflict %s\n' "$rel"; ((SKIPPED+=1)); return 0 ;;
     esac
   else
     if [[ "$DEPLOY_MODE" == dry-run ]]; then
-      printf 'WOULD INSTALL%s %s\n' "$tag" "$rel"
-      if [[ "$kind" == vm ]]; then ((VM_CHANGES+=1)); else ((CHANGES+=1)); fi
+      printf 'WOULD INSTALL %s\n' "$rel"
+      ((CHANGES+=1))
       return 0
     fi
   fi
@@ -172,36 +147,8 @@ deploy_file() {
   temp="$(mktemp "$dest_dir/.install-$(basename -- "$dest").XXXXXX")"
   cp -p -- "$src" "$temp"
   mv -fT -- "$temp" "$dest"
-  printf 'INSTALL%s %s\n' "$tag" "$rel"
-  if [[ "$kind" == vm ]]; then ((VM_CHANGES+=1)); else ((CHANGES+=1)); fi
-}
-
-deploy_vm_workarounds() {
-  if [[ "$DEPLOY_MODE" == dry-run ]]; then
-    while IFS= read -r -d '' src; do
-      rel="${src#"$VM_SOURCE"/}"
-      deploy_file "$src" "$rel" vm
-    done < <(find "$VM_SOURCE" -type f -print0 | sort -z)
-    return 0
-  fi
-
-  if [[ ! -t 0 ]]; then
-    printf 'SKIP   VM workarounds (no TTY; not installed)\n'
-    ((SKIPPED+=1))
-    return 0
-  fi
-
-  local answer=
-  read -r -p "Install VM workarounds (Steam/Spotify) into $HOME? [y/N] " answer || true
-  case "$answer" in
-    y|Y|yes|YES) ;;
-    *) printf 'SKIP   VM workarounds\n'; ((SKIPPED+=1)); return 0 ;;
-  esac
-
-  while IFS= read -r -d '' src; do
-    rel="${src#"$VM_SOURCE"/}"
-    deploy_file "$src" "$rel" vm
-  done < <(find "$VM_SOURCE" -type f -print0 | sort -z)
+  printf 'INSTALL %s\n' "$rel"
+  ((CHANGES+=1))
 }
 
 create_link() {
@@ -354,15 +301,11 @@ build_helpers() {
 if ((DEPLOY)); then
   while IFS= read -r -d '' src; do
     rel="${src#"$SOURCE"/}"
-    deploy_file "$src" "$rel" normal
+    deploy_file "$src" "$rel"
   done < <(find "$SOURCE" -type f -print0 | sort -z)
 
   deploy_file "$SRC/desktop-icons/desktop-icons-launcher" \
-    ".local/bin/desktop-icons" normal
-
-  if ((WITH_VM)); then
-    deploy_vm_workarounds
-  fi
+    ".local/bin/desktop-icons"
 
   create_link \
     "${XWAYLAND_SATELLITE_TARGET:-/usr/bin/xwayland-satellite}" \
@@ -386,10 +329,5 @@ build_label="$BUILD_MODE"
 if ((BUILD == 0)); then
   build_label=skip
 fi
-vm_label=off
-if ((WITH_VM)); then
-  vm_label=on
-fi
-
-printf 'Finished deploy=%s build=%s vm=%s; changes=%d vm_changes=%d skipped=%d links=%d builds=%d\n' \
-  "$deploy_label" "$build_label" "$vm_label" "$CHANGES" "$VM_CHANGES" "$SKIPPED" "$LINKS" "$BUILDS"
+printf 'Finished deploy=%s build=%s; changes=%d skipped=%d links=%d builds=%d\n' \
+  "$deploy_label" "$build_label" "$CHANGES" "$SKIPPED" "$LINKS" "$BUILDS"

@@ -1,6 +1,0 @@
-#!/usr/bin/env bash
-# En esta VM el renderizador GL de GTK4 rompe zenity bajo Wayland.
-# spotify-launcher usa zenity para la barra de descarga; con cairo funciona.
-set -u
-export GSK_RENDERER="${GSK_RENDERER:-cairo}"
-exec /usr/bin/spotify-launcher "$@"

@@ -7,7 +7,6 @@ Configuración personal de Arch Linux/Hyprland: scripts propios, fuentes del tem
 ```text
 home/                 configuración que instala install.sh
 system/sddm/          tema/config de SDDM para instalación manual; no se despliega
-vm-workarounds/       parches opcionales para la VM (no se instalan por defecto)
 src/                  fuentes y recetas de los helpers locales
 generated-snapshot/   copias de referencia de salidas generadas; no se despliega
 install.sh            instalador con dry-run por defecto
@@ -24,15 +23,11 @@ Revisa primero la lista de archivos, los manifiestos de paquetes, las rutas abso
 ./install.sh --apply
 ./install.sh --build
 ./install.sh --apply --build
-./install.sh --with-vm-workarounds
-./install.sh --apply --with-vm-workarounds
 ```
 
 `--apply` despliega `home/`, omite archivos idénticos, pregunta antes de reemplazar conflictos y guarda cada reemplazo aprobado en `$XDG_STATE_HOME/theme/backups/` (o `~/.local/state/theme/backups/`). Además crea, **con confirmación**, los symlinks descritos abajo. No instala paquetes ni ejecuta `theme`.
 
 `--build` compila `desktop-icons`, `waybar-power-panel` y `waybar-user-panel` desde las fuentes del repositorio hacia `~/.local/bin`. Sin `--apply`, no despliega archivos. Si el destino ya existe, compara el contenido; si difiere pregunta antes de reemplazarlo y guarda el anterior en el backup. Sin TTY no sobrescribe nada. `--dry-run --build` previsualiza el despliegue y la compilación sin escribir.
-
-`--with-vm-workarounds` añade los dos parches de `vm-workarounds/` al despliegue. Sin `--apply` solo muestra qué instalaría; con `--apply` pide una confirmación explícita. Sin TTY omite ambos archivos. No se activan por defecto.
 
 Orden corto de reproducción: ver [`INSTALL.md`](INSTALL.md), que separa paquetes oficiales, AUR, configuración, compilación, servicios y tareas manuales.
 
@@ -113,24 +108,18 @@ Rutas Wofi comprobadas en los scripts:
 - `wofi-apps-menu`: usa `/usr/lib/wofi-apps/wofi-apps-uninstall-root`.
 - Ningún script activo usa `~/.local/bin/wofi-apps/wofi`. `install.sh --apply` crea ese symlink de compatibilidad hacia `/usr/lib/wofi-apps/wofi` si el paquete está instalado.
 
-## Workarounds de VM (opcionales)
+## Ajustes de hardware
 
-`vm-workarounds/` conserva ajustes específicos para una máquina virtual. Están fuera de `home/` y no se despliegan por defecto; solo se consideran al usar `--with-vm-workarounds`.
-
-## Ajustes de la VM a revisar en el disco real
-
-`hyprland.lua` no se modifica en este repositorio. Estas líneas son las que conviene revisar al pasar la configuración de la VM a un equipo real:
+Al adaptar la configuración a otro equipo, revisa estos valores de `hyprland.lua`:
 
 | Líneas | Ajuste actual | Qué revisar |
 | --- | --- | --- |
-| 25-30 | `hl.monitor({ output = "", mode = "1280x720@60", position = "auto", scale = 1 })` | Sustituir la resolución de la VM por la del monitor real y ajustar `scale` si corresponde. `output = ""` aplica a todas las salidas. |
-| 64-66 | `XCURSOR_SIZE=15`, `XCURSOR_THEME=Adwaita`, `HYPRCURSOR_SIZE=15` | Tamaño y tema del cursor. Confirmar que el cursor se vea bien en el equipo real. |
-| 149-151 | `cursor.no_warps = true` | Evita saltos del puntero al cambiar de foco; es un ajuste útil en VM, revisar si se mantiene en hardware real. |
-| 178-182 | Animación de espacios `slidefade 15%`, comentada como “sized for the VM” | En hardware real se puede subir la duración o cambiar el estilo; el comentario confirma que se ajustó para la VM. |
-| 377-390 | Regla `fix-xwayland-drags` para ventanas XWayland flotantes | Es un workaround de arrastre; conservarlo solo si el comportamiento de XWayland lo necesita. |
-| 491 | `VBoxClient --clipboard --session-type wayland` | Integración del portapapeles de VirtualBox. En el disco real, quitar o desactivar esta línea si no existe VirtualBox. |
+| 25-30 | `hl.monitor({ output = "", mode = "1280x720@60", position = "auto", scale = 1 })` | Ajustar modo y escala a la resolución y densidad del monitor. `output = ""` aplica a todas las salidas. |
+| 64-66 | `XCURSOR_SIZE=15`, `XCURSOR_THEME=Adwaita`, `HYPRCURSOR_SIZE=15` | Revisar el tema y tamaño del cursor. |
+| 149-151 | `cursor.no_warps = true` | Controla los saltos del puntero al cambiar de foco. |
+| 178-182 | Animación de espacios `slidefade 15%` | Ajustar duración y estilo según la respuesta gráfica deseada. |
 
-Notas de VM: los workarounds de `vm-workarounds/` son opcionales. Revisa los ajustes de cursor, resolución y aceleración gráfica antes de reutilizar la configuración en hardware distinto.
+Si el cursor por hardware falla, se puede evaluar `WLR_NO_HARDWARE_CURSORS=1`; no está activado en este archivo. Las sombras, el blur y las animaciones también se pueden ajustar según la capacidad gráfica del equipo.
 
 ## Regeneración con `theme`
 
@@ -195,7 +184,7 @@ En `--apply`, después de desplegar el payload, el instalador intenta crear:
 ~/.local/bin/wofi-apps/wofi     -> /usr/lib/wofi-apps/wofi
 ```
 
-En cada caso: si el target no existe o no es ejecutable, omite el enlace; si el destino ya existe (archivo, directorio o symlink), **no lo sobrescribe**; si ya apunta al target correcto, lo reporta como `SAME`; si no existe, pregunta `[y/N]` y solo crea el enlace con confirmación. Sin TTY no crea nada. Los targets se pueden sustituir con `XWAYLAND_SATELLITE_TARGET` y `WOFI_APPS_TARGET` para pruebas. El enlace de `xwayland-satellite` se necesita solo si se usa el workaround correspondiente de VM.
+En cada caso: si el target no existe o no es ejecutable, omite el enlace; si el destino ya existe (archivo, directorio o symlink), **no lo sobrescribe**; si ya apunta al target correcto, lo reporta como `SAME`; si no existe, pregunta `[y/N]` y solo crea el enlace con confirmación. Sin TTY no crea nada. Los targets se pueden sustituir con `XWAYLAND_SATELLITE_TARGET` y `WOFI_APPS_TARGET` para pruebas.
 
 ## Manifiesto
 
