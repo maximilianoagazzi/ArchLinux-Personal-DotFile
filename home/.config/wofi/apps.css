@@ -1,0 +1,253 @@
+@define-color text #cdd6f4;
+@define-color subtext #a6adc8;
+@define-color lavender #b4befe;
+@define-color sapphire #74c7ec;
+@define-color surface #313244;
+@define-color surface-hover #45475a;
+@define-color base rgba(33, 30, 46, 0.9);
+@define-color border-start __PALETTE_BORDER_ACTIVE_START__;
+@define-color border-end __PALETTE_BORDER_ACTIVE_END__;
+
+* {
+  font-family: 'Adwaita Sans', 'Noto Sans', sans-serif;
+}
+
+/* Keep the layer-shell surface clear; its child (#outer-box) draws the frame. */
+window {
+  margin: 0;
+  padding: 2px;
+  border: none;
+  border-radius: 15.5px;
+  background-color: transparent;
+  background-image: none;
+}
+
+#outer-box {
+  margin: 0;
+  padding: 13px 8.5px 9px;
+  /* Transparent but same width: the menu stays exactly 372x342 and its
+     content keeps the previous position, without a visible frame. */
+  border: 1px solid transparent;
+  border-radius: 15.5px;
+  background-color: @base;
+  background-image: none;
+}
+
+#input {
+  margin: 0 0 10px;
+  padding: 4px 10.5px;
+  border: none;
+  outline-style: none;
+  outline-width: 0;
+  box-shadow: none;
+  border-radius: 8.5px;
+  color: @text;
+  background-color: rgba(49, 50, 68, 0.8);
+  background-image: none;
+}
+
+#input:focus {
+  border: none;
+  outline-style: none;
+  outline-width: 0;
+  box-shadow: none;
+}
+
+#input image {
+  margin-right: 5.5px;
+  color: @sapphire;
+}
+
+#scroll,
+#inner-box {
+  border: none;
+  background-color: transparent;
+  background-image: none;
+}
+
+#entry,
+#entry:hover,
+#entry:selected,
+#entry:focus {
+  min-width: 72px;
+  min-height: 50px;
+  margin: 0 1.1px;
+  padding: 8px 3px;
+  border: none;
+  border-radius: 10px;
+  outline-style: none;
+}
+
+#apps-section-heading {
+  color: @subtext;
+  font-size: 10.2px;
+  font-weight: normal;
+  margin: 0 1.1px;
+  padding: 0;
+}
+
+#recent-box {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background-color: transparent;
+  background-image: none;
+}
+
+#recent-box #entry,
+#recent-box #entry:hover,
+#recent-box #entry:selected,
+#recent-box #entry:focus {
+  min-width: 0;
+  min-height: 50px;
+  margin: 0 1px;
+  padding: 8px 3px;
+}
+
+#entry {
+  color: @text;
+  background-color: transparent;
+  background-image: none;
+}
+
+#entry:hover,
+#entry:selected,
+#entry:focus {
+  color: @text;
+  background-color: rgba(69, 71, 90, 0.8);
+  background-image: none;
+}
+
+#img {
+  margin: 0 0 2.5px;
+  min-width: 24px;
+  min-height: 24px;
+}
+
+#text {
+  margin: 0;
+  color: @subtext;
+  font-size: 11.7px;
+  font-weight: normal;
+}
+
+#entry:hover #text,
+#entry:selected #text,
+#entry:focus #text {
+  color: @text;
+  font-size: 11.7px;
+  font-weight: normal;
+}
+
+/* While the pointer is over the grid, only the card under it is highlighted. */
+#inner-box.mouse-mode #entry:selected,
+#inner-box.mouse-mode #entry:focus {
+  background-color: transparent;
+  background-image: none;
+}
+
+#inner-box.mouse-mode #entry:selected #text,
+#inner-box.mouse-mode #entry:focus #text {
+  color: @subtext;
+}
+
+/* Keep the hovered card visible even when it is also the keyboard selection. */
+#inner-box.mouse-mode #entry.grid-hover,
+#inner-box.mouse-mode #entry.grid-hover:hover {
+  background-color: rgba(69, 71, 90, 0.8);
+  background-image: none;
+}
+
+#inner-box.mouse-mode #entry.grid-hover #text,
+#inner-box.mouse-mode #entry.grid-hover:hover #text {
+  color: @text;
+}
+
+/* In pointer mode, hide the keyboard selection in Recientes while Apps is
+   hovered, but keep the card directly under the pointer highlighted. */
+#recent-box.mouse-mode #entry:selected,
+#recent-box.mouse-mode #entry:focus {
+  background-color: transparent;
+  background-image: none;
+}
+
+#recent-box.mouse-mode #entry:selected #text,
+#recent-box.mouse-mode #entry:focus #text {
+  color: @subtext;
+}
+
+#recent-box.mouse-mode #entry:hover {
+  background-color: rgba(69, 71, 90, 0.8);
+  background-image: none;
+}
+
+#recent-box.mouse-mode #entry:hover #text {
+  color: @text;
+}
+
+#recent-box.mouse-mode #entry.grid-hover,
+#recent-box.mouse-mode #entry.grid-hover:hover {
+  background-color: rgba(69, 71, 90, 0.8);
+  background-image: none;
+}
+
+#recent-box.mouse-mode #entry.grid-hover #text,
+#recent-box.mouse-mode #entry.grid-hover:hover #text {
+  color: @text;
+}
+
+/* Favoritas uses its own flow box; mirror the hovered-card treatment. */
+#favorites-box #entry.grid-hover,
+#favorites-box #entry.grid-hover:hover {
+  background-color: rgba(69, 71, 90, 0.8);
+  background-image: none;
+}
+
+#favorites-box #entry.grid-hover #text,
+#favorites-box #entry.grid-hover:hover #text {
+  color: @text;
+}
+
+/* Hide the saved keyboard selection while the pointer owns Favoritas. */
+#favorites-box:hover #entry:selected:not(:hover) {
+  background-color: transparent;
+  background-image: none;
+}
+
+#favorites-box:hover #entry:selected:not(:hover) #text {
+  color: @subtext;
+}
+
+#favorites-box #entry:selected:not(:focus) {
+  background-color: transparent;
+  background-image: none;
+}
+
+#favorites-box #entry:selected:not(:focus) #text {
+  color: @subtext;
+}
+
+/* The Recent and Apps flow boxes retain independent selections; only render
+   the Recent selection while it still owns keyboard focus. */
+#recent-box #entry:selected:not(:focus) {
+  background-color: transparent;
+  background-image: none;
+}
+
+#recent-box #entry:selected:not(:focus) #text {
+  color: @subtext;
+}
+
+#apps-tooltip {
+  margin: 0;
+  padding: 4px 6.5px;
+  border: 1px solid rgba(180, 190, 254, 0.25);
+  border-radius: 5.5px;
+  color: @text;
+  background-color: rgba(30, 30, 46, 0.98);
+  background-image: none;
+}
+
+#apps-tooltip-text {
+  color: @text;
+}

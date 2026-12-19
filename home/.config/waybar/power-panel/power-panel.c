@@ -112,6 +112,38 @@ typedef enum {
     PENDING_POWER
 } PendingClick;
 
+typedef struct PanelSurface PanelSurface;
+
+typedef struct {
+    PanelSurface *surface;
+    PanelAction action;
+} ActionCallback;
+
+struct PanelSurface {
+    GtkWidget *window;
+    GtkWidget *revealer;
+    GtkWidget *panel_frame;
+    GtkWidget *panel_box;
+    GtkWidget *buttons[ACTION_COUNT];
+    ActionCallback action_callbacks[ACTION_COUNT];
+    GdkMonitor *monitor;
+    int monitor_index;
+    int origin_x;
+    int origin_y;
+    int screen_width;
+    int screen_height;
+    int panel_x;
+    int panel_y;
+    int panel_w;
+    int panel_h;
+    gboolean panel_visible;
+    gboolean panel_closing;
+    gboolean suppress_power_zone;
+    guint leave_timer;
+    guint close_timer;
+    PendingClick pending_click;
+};
+
 static const char *const action_names[ACTION_COUNT] = {
     "poweroff", "reboot", "suspend", "logout"
 };
@@ -128,34 +160,19 @@ static const gunichar button_glyphs[ACTION_COUNT] = {
     0xf2f5  /* fa-right-from-bracket */
 };
 
-static GtkWidget *window;
-static GtkWidget *revealer;
-static GtkWidget *panel_frame;
-static GtkWidget *panel_box;
-static GtkWidget *buttons[ACTION_COUNT];
-
-static int screen_width = 1280;
-static int screen_height = 720;
 static int bar_height;
 static int popup_yoffset;
 static int power_panel_inset;
 static gboolean popup_at_bottom;
-static int panel_x;
-static int panel_y;
-static int panel_w = PANEL_WIDTH;
-static int panel_h = PANEL_HEIGHT;
-
-static gboolean panel_visible;
-static gboolean panel_closing;
-static gboolean suppress_power_zone;
-static guint leave_timer;
-static guint close_timer;
-static PendingClick pending_click;
+static GPtrArray *panel_surfaces;
+static PanelSurface *visible_surface;
 #ifdef POWER_PANEL_TEST
 static const char *test_log_path;
 #endif
 static int lock_fd = -1;
 static gboolean debug_enabled;
+
+static void refresh_panel_geometry(PanelSurface *surface);
 
 #define DEBUG_LOG(...) do { \
     if (debug_enabled) { \
@@ -289,6 +306,42 @@ static gboolean read_cursor_position(int *x, int *y) {
     return sscanf(response, "%d, %d", x, y) == 2;
 }
 
+static gboolean update_surface_geometry(PanelSurface *surface) {
+    GdkRectangle geometry = { 0 };
+    gdk_monitor_get_geometry(surface->monitor, &geometry);
+    if (geometry.width <= 0 || geometry.height <= 0) {
+        return FALSE;
+    }
+
+    gboolean changed = surface->origin_x != geometry.x
+        || surface->origin_y != geometry.y
+        || surface->screen_width != geometry.width
+        || surface->screen_height != geometry.height;
+    surface->origin_x = geometry.x;
+    surface->origin_y = geometry.y;
+    surface->screen_width = geometry.width;
+    surface->screen_height = geometry.height;
+    if (surface->window && changed) {
+        gtk_window_resize(GTK_WINDOW(surface->window),
+                          surface->screen_width, surface->screen_height);
+        refresh_panel_geometry(surface);
+    }
+    return changed;
+}
+
+static PanelSurface *surface_for_monitor(GdkMonitor *monitor) {
+    if (!panel_surfaces || !monitor) {
+        return NULL;
+    }
+    for (guint i = 0; i < panel_surfaces->len; i++) {
+        PanelSurface *surface = g_ptr_array_index(panel_surfaces, i);
+        if (surface->monitor == monitor) {
+            return surface;
+        }
+    }
+    return NULL;
+}
+
 static gboolean load_popup_position(void) {
     gchar *contents = NULL;
     char waybar_position[16] = "";
@@ -333,31 +386,32 @@ static gboolean load_popup_position(void) {
     return valid;
 }
 
-static int panel_y_for_position(int height) {
+static int panel_y_for_position(const PanelSurface *surface, int height) {
     int y = popup_at_bottom
-        ? screen_height - bar_height + power_panel_inset - height - popup_yoffset
+        ? surface->screen_height - bar_height + power_panel_inset - height - popup_yoffset
         : bar_height - power_panel_inset + popup_yoffset;
-    return CLAMP(y, 0, MAX(0, screen_height - height));
+    return CLAMP(y, 0, MAX(0, surface->screen_height - height));
 }
 
 static int panel_bottom_margin(void) {
     return MAX(0, bar_height - power_panel_inset + popup_yoffset);
 }
 
-static gboolean in_power_zone(int x, int y) {
+static gboolean in_power_zone(const PanelSurface *surface, int x, int y) {
     gboolean in_vertical_zone = popup_at_bottom
-        ? y >= screen_height - bar_height && y < screen_height
+        ? y >= surface->screen_height - bar_height && y < surface->screen_height
         : y >= 0 && y < bar_height;
     return in_vertical_zone
-        && x >= screen_width - POWER_ZONE_WIDTH && x < screen_width;
+        && x >= surface->screen_width - POWER_ZONE_WIDTH
+        && x < surface->screen_width;
 }
 
-static gboolean in_panel(int x, int y) {
-    return x >= panel_x && x < panel_x + panel_w
-        && y >= panel_y && y < panel_y + panel_h;
+static gboolean in_panel(const PanelSurface *surface, int x, int y) {
+    return x >= surface->panel_x && x < surface->panel_x + surface->panel_w
+        && y >= surface->panel_y && y < surface->panel_y + surface->panel_h;
 }
 
-static void refresh_panel_geometry(void) {
+static void refresh_panel_geometry(PanelSurface *surface) {
     int minimum_width = 0;
     int natural_width = 0;
     int minimum_height = 0;
@@ -368,131 +422,161 @@ static void refresh_panel_geometry(void) {
      * preferred size for hit-testing so hover retention does not depend on
      * the animated frame currently being drawn.
      */
-    gtk_widget_get_preferred_width(panel_frame, &minimum_width, &natural_width);
-    gtk_widget_get_preferred_height(panel_frame, &minimum_height, &natural_height);
-    panel_w = MAX(PANEL_WIDTH, natural_width);
-    panel_h = MAX(PANEL_HEIGHT, natural_height);
+    gtk_widget_get_preferred_width(surface->panel_frame,
+                                   &minimum_width, &natural_width);
+    gtk_widget_get_preferred_height(surface->panel_frame,
+                                    &minimum_height, &natural_height);
+    surface->panel_w = MAX(PANEL_WIDTH, natural_width);
+    surface->panel_h = MAX(PANEL_HEIGHT, natural_height);
 
-    int power_center_x = screen_width - POWER_BUTTON_RIGHT_OFFSET
+    int power_center_x = surface->screen_width - POWER_BUTTON_RIGHT_OFFSET
         - POWER_BUTTON_WIDTH / 2;
-    panel_x = power_center_x - panel_w / 2;
-    if (panel_x < 0) {
-        panel_x = 0;
+    surface->panel_x = power_center_x - surface->panel_w / 2;
+    if (surface->panel_x < 0) {
+        surface->panel_x = 0;
     }
-    if (panel_x + panel_w > screen_width) {
-        panel_x = screen_width - panel_w;
+    if (surface->panel_x + surface->panel_w > surface->screen_width) {
+        surface->panel_x = surface->screen_width - surface->panel_w;
     }
-    panel_y = panel_y_for_position(panel_h);
+    surface->panel_y = panel_y_for_position(surface, surface->panel_h);
 
-    if (revealer) {
-        gtk_widget_set_margin_start(revealer, panel_x);
-        gtk_widget_set_margin_end(revealer, 0);
-        gtk_widget_set_valign(revealer,
+    int margin_top = popup_at_bottom ? 0 : surface->panel_y;
+    int margin_bottom = popup_at_bottom ? panel_bottom_margin() : 0;
+    if (surface->revealer) {
+        gtk_widget_set_margin_start(surface->revealer, surface->panel_x);
+        gtk_widget_set_margin_end(surface->revealer, 0);
+        gtk_widget_set_valign(surface->revealer,
             popup_at_bottom ? GTK_ALIGN_END : GTK_ALIGN_START);
-        gtk_widget_set_margin_top(revealer, popup_at_bottom ? 0 : panel_y);
-        gtk_widget_set_margin_bottom(revealer,
-            popup_at_bottom ? panel_bottom_margin() : 0);
+        gtk_widget_set_margin_top(surface->revealer, margin_top);
+        gtk_widget_set_margin_bottom(surface->revealer, margin_bottom);
     }
-    DEBUG_LOG("panel geometry x=%d y=%d w=%d h=%d (power center x=%d)",
-              panel_x, panel_y, panel_w, panel_h, power_center_x);
+    const char *model = gdk_monitor_get_model(surface->monitor);
+    DEBUG_LOG("surface target-index=%d target=%s "
+              "geometry=(%d,%d %dx%d) natural=%dx%d "
+              "anchors=top,bottom,left,right "
+              "margins=(top:%d,right:0,bottom:%d,left:%d) "
+              "rect-local=(%d,%d %dx%d) rect-global=(%d,%d %dx%d)",
+              surface->monitor_index,
+              model ? model : "unknown", surface->origin_x, surface->origin_y,
+              surface->screen_width, surface->screen_height,
+              natural_width, natural_height, margin_top, margin_bottom,
+              surface->panel_x,
+              surface->panel_x, surface->panel_y,
+              surface->panel_w, surface->panel_h,
+              surface->origin_x + surface->panel_x,
+              surface->origin_y + surface->panel_y,
+              surface->panel_w, surface->panel_h);
 }
 
-static void begin_reveal(void) {
-    if (!panel_visible || panel_closing) {
+static void begin_reveal(PanelSurface *surface) {
+    if (!surface->panel_visible || surface->panel_closing) {
         return;
     }
-    gtk_revealer_set_transition_duration(GTK_REVEALER(revealer), OPEN_ANIM_MS);
-    gtk_revealer_set_reveal_child(GTK_REVEALER(revealer), TRUE);
+    gtk_revealer_set_transition_duration(
+        GTK_REVEALER(surface->revealer), OPEN_ANIM_MS);
+    gtk_revealer_set_reveal_child(GTK_REVEALER(surface->revealer), TRUE);
     DEBUG_LOG("reveal opening (%d ms)", OPEN_ANIM_MS);
 }
 
-static void cancel_close_animation(void) {
-    if (close_timer) {
-        g_source_remove(close_timer);
-        close_timer = 0;
+static void cancel_close_animation(PanelSurface *surface) {
+    if (surface->close_timer) {
+        g_source_remove(surface->close_timer);
+        surface->close_timer = 0;
     }
-    if (panel_closing) {
-        panel_closing = FALSE;
+    if (surface->panel_closing) {
+        surface->panel_closing = FALSE;
         DEBUG_LOG("close cancelled");
-        begin_reveal();
+        begin_reveal(surface);
     }
 }
 
-static void hide_panel_now(void) {
-    if (leave_timer) {
-        g_source_remove(leave_timer);
-        leave_timer = 0;
+static void hide_panel_now(PanelSurface *surface) {
+    if (surface->leave_timer) {
+        g_source_remove(surface->leave_timer);
+        surface->leave_timer = 0;
     }
-    if (close_timer) {
-        g_source_remove(close_timer);
-        close_timer = 0;
+    if (surface->close_timer) {
+        g_source_remove(surface->close_timer);
+        surface->close_timer = 0;
     }
-    pending_click = PENDING_NONE;
-    panel_closing = FALSE;
-    if (panel_visible) {
-        gtk_revealer_set_reveal_child(GTK_REVEALER(revealer), FALSE);
-        gtk_widget_hide(window);
-        panel_visible = FALSE;
+    surface->pending_click = PENDING_NONE;
+    surface->panel_closing = FALSE;
+    if (surface->panel_visible) {
+        gtk_revealer_set_reveal_child(GTK_REVEALER(surface->revealer), FALSE);
+        gtk_widget_hide(surface->window);
+        surface->panel_visible = FALSE;
+        if (visible_surface == surface) {
+            visible_surface = NULL;
+        }
         DEBUG_LOG("panel hidden immediately");
     }
 }
 
 static gboolean finish_close_callback(gpointer data) {
-    (void)data;
-    close_timer = 0;
-    if (panel_visible && panel_closing) {
-        gtk_widget_hide(window);
-        panel_visible = FALSE;
-        panel_closing = FALSE;
-        pending_click = PENDING_NONE;
+    PanelSurface *surface = data;
+    surface->close_timer = 0;
+    if (surface->panel_visible && surface->panel_closing) {
+        gtk_widget_hide(surface->window);
+        surface->panel_visible = FALSE;
+        surface->panel_closing = FALSE;
+        surface->pending_click = PENDING_NONE;
+        if (visible_surface == surface) {
+            visible_surface = NULL;
+        }
         DEBUG_LOG("panel hidden after close animation");
     }
     return G_SOURCE_REMOVE;
 }
 
-static void start_close_animation(void) {
-    if (!panel_visible || panel_closing) {
+static void start_close_animation(PanelSurface *surface) {
+    if (!surface->panel_visible || surface->panel_closing) {
         return;
     }
-    if (leave_timer) {
-        g_source_remove(leave_timer);
-        leave_timer = 0;
+    if (surface->leave_timer) {
+        g_source_remove(surface->leave_timer);
+        surface->leave_timer = 0;
     }
-    pending_click = PENDING_NONE;
-    panel_closing = TRUE;
-    if (close_timer) {
-        g_source_remove(close_timer);
+    surface->pending_click = PENDING_NONE;
+    surface->panel_closing = TRUE;
+    if (surface->close_timer) {
+        g_source_remove(surface->close_timer);
     }
-    gtk_revealer_set_transition_duration(GTK_REVEALER(revealer), CLOSE_ANIM_MS);
-    gtk_revealer_set_reveal_child(GTK_REVEALER(revealer), FALSE);
-    close_timer = g_timeout_add(CLOSE_ANIM_MS + CLOSE_FINISH_SLACK_MS,
-                                finish_close_callback, NULL);
+    gtk_revealer_set_transition_duration(
+        GTK_REVEALER(surface->revealer), CLOSE_ANIM_MS);
+    gtk_revealer_set_reveal_child(GTK_REVEALER(surface->revealer), FALSE);
+    surface->close_timer = g_timeout_add(
+        CLOSE_ANIM_MS + CLOSE_FINISH_SLACK_MS,
+        finish_close_callback, surface);
     DEBUG_LOG("close animation started (%d ms)", CLOSE_ANIM_MS);
 }
 
-static void show_panel(void) {
-    if (panel_visible) {
-        if (panel_closing) {
-            cancel_close_animation();
+static void show_panel(PanelSurface *surface) {
+    if (surface->panel_visible) {
+        if (surface->panel_closing) {
+            cancel_close_animation(surface);
         }
-        pending_click = PENDING_NONE;
+        surface->pending_click = PENDING_NONE;
         return;
     }
 
-    pending_click = PENDING_NONE;
-    panel_closing = FALSE;
-    gtk_revealer_set_reveal_child(GTK_REVEALER(revealer), FALSE);
-    panel_visible = TRUE;
-    gtk_widget_show_all(window);
-    refresh_panel_geometry();
+    surface->pending_click = PENDING_NONE;
+    surface->panel_closing = FALSE;
+    if (visible_surface && visible_surface != surface) {
+        hide_panel_now(visible_surface);
+    }
+    visible_surface = surface;
+    refresh_panel_geometry(surface);
+    gtk_revealer_set_reveal_child(GTK_REVEALER(surface->revealer), FALSE);
+    surface->panel_visible = TRUE;
+    gtk_widget_show_all(surface->window);
     DEBUG_LOG("panel mapped, reveal starts on map");
 }
 
 static gboolean hide_timer_callback(gpointer data) {
-    (void)data;
-    leave_timer = 0;
-    if (panel_visible) {
-        start_close_animation();
+    PanelSurface *surface = data;
+    surface->leave_timer = 0;
+    if (surface->panel_visible) {
+        start_close_animation(surface);
     }
     return G_SOURCE_REMOVE;
 }
@@ -504,40 +588,66 @@ static gboolean poll_cursor(gpointer data) {
 
     if (!read_cursor_position(&x, &y)) {
         /* Hide rather than leave a full-screen input surface stuck open. */
-        if (panel_visible && !panel_closing && !leave_timer) {
-            leave_timer = g_timeout_add(HIDE_DELAY_MS, hide_timer_callback, NULL);
+        if (visible_surface && visible_surface->panel_visible
+            && !visible_surface->panel_closing
+            && !visible_surface->leave_timer) {
+            visible_surface->leave_timer = g_timeout_add(
+                HIDE_DELAY_MS, hide_timer_callback, visible_surface);
         }
         return G_SOURCE_CONTINUE;
     }
 
-    if (!panel_visible) {
-        if (!in_power_zone(x, y)) {
-            suppress_power_zone = FALSE;
+    GdkDisplay *display = gdk_display_get_default();
+    GdkMonitor *monitor = display
+        ? gdk_display_get_monitor_at_point(display, x, y) : NULL;
+    PanelSurface *surface = surface_for_monitor(monitor);
+    if (!surface) {
+        if (visible_surface) {
+            hide_panel_now(visible_surface);
         }
-        if (!suppress_power_zone && in_power_zone(x, y)) {
-            show_panel();
+        return G_SOURCE_CONTINUE;
+    }
+    update_surface_geometry(surface);
+
+    if (visible_surface && visible_surface != surface) {
+        hide_panel_now(visible_surface);
+        return G_SOURCE_CONTINUE;
+    }
+    int local_x = x - surface->origin_x;
+    int local_y = y - surface->origin_y;
+
+    if (!surface->panel_visible) {
+        if (!in_power_zone(surface, local_x, local_y)) {
+            surface->suppress_power_zone = FALSE;
+        }
+        if (!surface->suppress_power_zone
+            && in_power_zone(surface, local_x, local_y)) {
+            show_panel(surface);
         }
         return G_SOURCE_CONTINUE;
     }
 
-    if (panel_closing) {
+    if (surface->panel_closing) {
         /*
          * If the pointer comes back while the panel is sliding away, cancel
          * the close and reopen it instead of leaving a mostly-closed panel.
          */
-        if (in_power_zone(x, y) || in_panel(x, y)) {
-            cancel_close_animation();
+        if (in_power_zone(surface, local_x, local_y)
+            || in_panel(surface, local_x, local_y)) {
+            cancel_close_animation(surface);
         }
         return G_SOURCE_CONTINUE;
     }
 
-    if (in_power_zone(x, y) || in_panel(x, y)) {
-        if (leave_timer) {
-            g_source_remove(leave_timer);
-            leave_timer = 0;
+    if (in_power_zone(surface, local_x, local_y)
+        || in_panel(surface, local_x, local_y)) {
+        if (surface->leave_timer) {
+            g_source_remove(surface->leave_timer);
+            surface->leave_timer = 0;
         }
-    } else if (!leave_timer) {
-        leave_timer = g_timeout_add(HIDE_DELAY_MS, hide_timer_callback, NULL);
+    } else if (!surface->leave_timer) {
+        surface->leave_timer = g_timeout_add(
+            HIDE_DELAY_MS, hide_timer_callback, surface);
     }
 
     return G_SOURCE_CONTINUE;
@@ -548,50 +658,50 @@ static gboolean poll_cursor(gpointer data) {
  * It is dismissed on release so the release cannot reach a window below.
  * A click on the power-button zone keeps the old Waybar action (wlogout).
  */
-static gboolean click_press_at(double x, double y) {
-    if (!panel_visible) {
+static gboolean click_press_at(PanelSurface *surface, double x, double y) {
+    if (!surface->panel_visible) {
         return FALSE;
     }
-    if (in_panel((int)x, (int)y)) {
+    if (in_panel(surface, (int)x, (int)y)) {
         return FALSE;
     }
-    if (leave_timer) {
-        g_source_remove(leave_timer);
-        leave_timer = 0;
+    if (surface->leave_timer) {
+        g_source_remove(surface->leave_timer);
+        surface->leave_timer = 0;
     }
-    pending_click = in_power_zone((int)x, (int)y)
+    surface->pending_click = in_power_zone(surface, (int)x, (int)y)
         ? PENDING_POWER : PENDING_DISMISS;
     return TRUE;
 }
 
-static gboolean click_release_at(double x, double y) {
-    if (!panel_visible) {
+static gboolean click_release_at(PanelSurface *surface, double x, double y) {
+    if (!surface->panel_visible) {
         return FALSE;
     }
 
-    if (pending_click == PENDING_NONE) {
+    if (surface->pending_click == PENDING_NONE) {
         /*
          * The press may have reached Waybar just before the overlay mapped.
          * Do not lose the power-button click in that small race window.
          */
-        if (in_power_zone((int)x, (int)y)) {
-            suppress_power_zone = TRUE;
-            hide_panel_now();
+        if (in_power_zone(surface, (int)x, (int)y)) {
+            surface->suppress_power_zone = TRUE;
+            hide_panel_now(surface);
             open_wlogout();
             return TRUE;
         }
         return FALSE;
     }
 
-    PendingClick pending = pending_click;
-    pending_click = PENDING_NONE;
+    PendingClick pending = surface->pending_click;
+    surface->pending_click = PENDING_NONE;
 
-    if (pending == PENDING_POWER && in_power_zone((int)x, (int)y)) {
-        suppress_power_zone = TRUE;
-        hide_panel_now();
+    if (pending == PENDING_POWER && in_power_zone(surface, (int)x, (int)y)) {
+        surface->suppress_power_zone = TRUE;
+        hide_panel_now(surface);
         open_wlogout();
     } else {
-        start_close_animation();
+        start_close_animation(surface);
     }
     return TRUE;
 }
@@ -599,25 +709,24 @@ static gboolean click_release_at(double x, double y) {
 static gboolean on_window_button_press(GtkWidget *widget, GdkEventButton *event,
                                        gpointer data) {
     (void)widget;
-    (void)data;
-    return click_press_at(event->x, event->y);
+    return click_press_at(data, event->x, event->y);
 }
 
 static gboolean on_window_button_release(GtkWidget *widget, GdkEventButton *event,
                                          gpointer data) {
     (void)widget;
-    (void)data;
-    return click_release_at(event->x, event->y);
+    return click_release_at(data, event->x, event->y);
 }
 
 static void on_action_clicked(GtkButton *button, gpointer data) {
     (void)button;
-    PanelAction action = (PanelAction)GPOINTER_TO_INT(data);
-    hide_panel_now();
-    perform_action(action);
+    ActionCallback *callback = data;
+    hide_panel_now(callback->surface);
+    perform_action(callback->action);
 }
 
-static GtkWidget *create_action_button(PanelAction action) {
+static GtkWidget *create_action_button(PanelSurface *surface,
+                                       PanelAction action) {
     GtkWidget *button = gtk_button_new();
     gtk_widget_set_name(button, button_ids[action]);
     gtk_style_context_add_class(gtk_widget_get_style_context(button),
@@ -640,8 +749,12 @@ static GtkWidget *create_action_button(PanelAction action) {
     gtk_container_add(GTK_CONTAINER(button), icon);
     gtk_widget_set_tooltip_text(button, button_texts[action]);
 
+    surface->action_callbacks[action] = (ActionCallback) {
+        .surface = surface,
+        .action = action,
+    };
     g_signal_connect(button, "clicked", G_CALLBACK(on_action_clicked),
-                     GINT_TO_POINTER(action));
+                     &surface->action_callbacks[action]);
     return button;
 }
 
@@ -657,7 +770,7 @@ static void load_css(void) {
     } else {
         gtk_style_context_add_provider_for_screen(
             gdk_screen_get_default(), GTK_STYLE_PROVIDER(provider),
-            GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+            GTK_STYLE_PROVIDER_PRIORITY_USER + 1);
     }
 
     g_object_unref(provider);
@@ -695,7 +808,7 @@ static void load_scaled_css(void) {
     } else {
         gtk_style_context_add_provider_for_screen(
             gdk_screen_get_default(), GTK_STYLE_PROVIDER(provider),
-            GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+            GTK_STYLE_PROVIDER_PRIORITY_USER + 2);
     }
 
     g_object_unref(provider);
@@ -704,120 +817,114 @@ static void load_scaled_css(void) {
 
 static void on_window_map(GtkWidget *widget, gpointer data) {
     (void)widget;
-    (void)data;
-    DEBUG_LOG("window mapped");
-    refresh_panel_geometry();
-    begin_reveal();
+    PanelSurface *surface = data;
+    GdkDisplay *display = gdk_display_get_default();
+    GdkMonitor *actual = display
+        ? gdk_display_get_monitor_at_window(display, gtk_widget_get_window(widget))
+        : NULL;
+    const char *target_name = gdk_monitor_get_model(surface->monitor);
+    const char *actual_name = actual ? gdk_monitor_get_model(actual) : NULL;
+    DEBUG_LOG("window mapped target-index=%d target=%s actual=%s output-match=%s",
+              surface->monitor_index,
+              target_name ? target_name : "unknown",
+              actual_name ? actual_name : "unknown",
+              actual == surface->monitor ? "yes" : "no");
+    refresh_panel_geometry(surface);
+    begin_reveal(surface);
 }
 
-static void create_window(void) {
-    DEBUG_LOG("create_window start");
-    GdkDisplay *display = gdk_display_get_default();
-    GdkMonitor *monitor = gdk_display_get_primary_monitor(display);
-    if (!monitor) {
-        monitor = gdk_display_get_monitor(display, 0);
-    }
-    GdkRectangle geometry = { 0 };
-    if (monitor) {
-        gdk_monitor_get_geometry(monitor, &geometry);
-    }
-    if (geometry.width > 0) {
-        screen_width = geometry.width;
-        screen_height = geometry.height;
-    }
-    panel_x = screen_width - POWER_BUTTON_RIGHT_OFFSET
-        - POWER_BUTTON_WIDTH / 2 - panel_w / 2;
-    if (panel_x < 0) {
-        panel_x = 0;
-    }
-    if (panel_x + panel_w > screen_width) {
-        panel_x = screen_width - panel_w;
-    }
-    panel_y = panel_y_for_position(panel_h);
+static void create_window(PanelSurface *surface) {
+    update_surface_geometry(surface);
+    surface->panel_w = PANEL_WIDTH;
+    surface->panel_h = PANEL_HEIGHT;
+    DEBUG_LOG("creating layer surface target-index=%d target=%s "
+              "geometry=(%d,%d %dx%d)",
+              surface->monitor_index,
+              gdk_monitor_get_model(surface->monitor)
+                  ? gdk_monitor_get_model(surface->monitor) : "unknown",
+              surface->origin_x, surface->origin_y,
+              surface->screen_width, surface->screen_height);
+    surface->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_widget_set_name(surface->window, "power-panel-window");
+    gtk_window_set_decorated(GTK_WINDOW(surface->window), FALSE);
+    gtk_window_set_resizable(GTK_WINDOW(surface->window), FALSE);
+    gtk_window_set_skip_taskbar_hint(GTK_WINDOW(surface->window), TRUE);
+    gtk_window_set_skip_pager_hint(GTK_WINDOW(surface->window), TRUE);
+    gtk_window_set_accept_focus(GTK_WINDOW(surface->window), FALSE);
+    gtk_window_set_focus_on_map(GTK_WINDOW(surface->window), FALSE);
+    gtk_window_set_default_size(GTK_WINDOW(surface->window),
+                                surface->screen_width, surface->screen_height);
 
-    DEBUG_LOG("screen %dx%d, creating window", screen_width, screen_height);
-    window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_widget_set_name(window, "power-panel-window");
-    gtk_window_set_decorated(GTK_WINDOW(window), FALSE);
-    gtk_window_set_resizable(GTK_WINDOW(window), FALSE);
-    gtk_window_set_skip_taskbar_hint(GTK_WINDOW(window), TRUE);
-    gtk_window_set_skip_pager_hint(GTK_WINDOW(window), TRUE);
-    gtk_window_set_accept_focus(GTK_WINDOW(window), FALSE);
-    gtk_window_set_focus_on_map(GTK_WINDOW(window), FALSE);
-    gtk_window_set_default_size(GTK_WINDOW(window), screen_width, screen_height);
-
-    GdkScreen *screen = gtk_widget_get_screen(window);
+    GdkScreen *screen = gtk_widget_get_screen(surface->window);
     GdkVisual *visual = gdk_screen_get_rgba_visual(screen);
     if (visual) {
-        gtk_widget_set_visual(window, visual);
+        gtk_widget_set_visual(surface->window, visual);
     }
-    gtk_widget_set_app_paintable(window, TRUE);
+    gtk_widget_set_app_paintable(surface->window, TRUE);
 
-    DEBUG_LOG("initializing layer shell");
-    gtk_layer_init_for_window(GTK_WINDOW(window));
-    gtk_layer_set_namespace(GTK_WINDOW(window), PANEL_NAMESPACE);
-    gtk_layer_set_layer(GTK_WINDOW(window), GTK_LAYER_SHELL_LAYER_OVERLAY);
-    if (monitor) {
-        gtk_layer_set_monitor(GTK_WINDOW(window), monitor);
-    }
-    gtk_layer_set_anchor(GTK_WINDOW(window), GTK_LAYER_SHELL_EDGE_TOP, TRUE);
-    gtk_layer_set_anchor(GTK_WINDOW(window), GTK_LAYER_SHELL_EDGE_BOTTOM, TRUE);
-    gtk_layer_set_anchor(GTK_WINDOW(window), GTK_LAYER_SHELL_EDGE_LEFT, TRUE);
-    gtk_layer_set_anchor(GTK_WINDOW(window), GTK_LAYER_SHELL_EDGE_RIGHT, TRUE);
-    gtk_layer_set_exclusive_zone(GTK_WINDOW(window), -1);
-    gtk_layer_set_keyboard_mode(GTK_WINDOW(window),
+    gtk_layer_init_for_window(GTK_WINDOW(surface->window));
+    gtk_layer_set_namespace(GTK_WINDOW(surface->window), PANEL_NAMESPACE);
+    gtk_layer_set_layer(GTK_WINDOW(surface->window), GTK_LAYER_SHELL_LAYER_OVERLAY);
+    gtk_layer_set_monitor(GTK_WINDOW(surface->window), surface->monitor);
+    gtk_layer_set_anchor(GTK_WINDOW(surface->window), GTK_LAYER_SHELL_EDGE_TOP, TRUE);
+    gtk_layer_set_anchor(GTK_WINDOW(surface->window), GTK_LAYER_SHELL_EDGE_BOTTOM, TRUE);
+    gtk_layer_set_anchor(GTK_WINDOW(surface->window), GTK_LAYER_SHELL_EDGE_LEFT, TRUE);
+    gtk_layer_set_anchor(GTK_WINDOW(surface->window), GTK_LAYER_SHELL_EDGE_RIGHT, TRUE);
+    gtk_layer_set_exclusive_zone(GTK_WINDOW(surface->window), -1);
+    gtk_layer_set_keyboard_mode(GTK_WINDOW(surface->window),
                                 GTK_LAYER_SHELL_KEYBOARD_MODE_NONE);
 
-    gtk_widget_add_events(window, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK);
-    g_signal_connect(window, "button-press-event",
-                     G_CALLBACK(on_window_button_press), NULL);
-    g_signal_connect(window, "button-release-event",
-                     G_CALLBACK(on_window_button_release), NULL);
-    g_signal_connect(window, "map", G_CALLBACK(on_window_map), NULL);
+    gtk_widget_add_events(surface->window,
+                          GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK);
+    g_signal_connect(surface->window, "button-press-event",
+                     G_CALLBACK(on_window_button_press), surface);
+    g_signal_connect(surface->window, "button-release-event",
+                     G_CALLBACK(on_window_button_release), surface);
+    g_signal_connect(surface->window, "map",
+                     G_CALLBACK(on_window_map), surface);
 
     GtkWidget *overlay = gtk_overlay_new();
-    gtk_container_add(GTK_CONTAINER(window), overlay);
+    gtk_container_add(GTK_CONTAINER(surface->window), overlay);
 
     GtkWidget *base = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_container_add(GTK_CONTAINER(overlay), base);
 
-    revealer = gtk_revealer_new();
-    gtk_revealer_set_transition_type(GTK_REVEALER(revealer), popup_at_bottom
+    surface->revealer = gtk_revealer_new();
+    gtk_revealer_set_transition_type(GTK_REVEALER(surface->revealer), popup_at_bottom
         ? GTK_REVEALER_TRANSITION_TYPE_SLIDE_UP
         : GTK_REVEALER_TRANSITION_TYPE_SLIDE_DOWN);
-    gtk_revealer_set_transition_duration(GTK_REVEALER(revealer), OPEN_ANIM_MS);
-    gtk_revealer_set_reveal_child(GTK_REVEALER(revealer), FALSE);
-    gtk_widget_set_halign(revealer, GTK_ALIGN_START);
-    gtk_widget_set_valign(revealer,
+    gtk_revealer_set_transition_duration(
+        GTK_REVEALER(surface->revealer), OPEN_ANIM_MS);
+    gtk_revealer_set_reveal_child(GTK_REVEALER(surface->revealer), FALSE);
+    gtk_widget_set_halign(surface->revealer, GTK_ALIGN_START);
+    gtk_widget_set_valign(surface->revealer,
         popup_at_bottom ? GTK_ALIGN_END : GTK_ALIGN_START);
-    gtk_widget_set_margin_start(revealer, panel_x);
-    gtk_widget_set_margin_end(revealer, 0);
-    gtk_widget_set_margin_top(revealer, popup_at_bottom ? 0 : panel_y);
-    gtk_widget_set_margin_bottom(revealer,
-        popup_at_bottom ? panel_bottom_margin() : 0);
-    gtk_widget_set_size_request(revealer, PANEL_WIDTH, -1);
-    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), revealer);
+    gtk_widget_set_size_request(surface->revealer, PANEL_WIDTH, -1);
+    gtk_overlay_add_overlay(GTK_OVERLAY(overlay), surface->revealer);
 
-    panel_frame = gtk_event_box_new();
-    gtk_event_box_set_visible_window(GTK_EVENT_BOX(panel_frame), TRUE);
-    gtk_widget_set_name(panel_frame, "power-panel-surface");
-    gtk_widget_set_size_request(panel_frame, PANEL_WIDTH, -1);
-    gtk_widget_set_halign(panel_frame, GTK_ALIGN_FILL);
-    gtk_widget_set_valign(panel_frame, GTK_ALIGN_FILL);
-    gtk_container_add(GTK_CONTAINER(revealer), panel_frame);
+    surface->panel_frame = gtk_event_box_new();
+    gtk_event_box_set_visible_window(GTK_EVENT_BOX(surface->panel_frame), TRUE);
+    gtk_widget_set_name(surface->panel_frame, "power-panel-surface");
+    gtk_widget_set_size_request(surface->panel_frame, PANEL_WIDTH, -1);
+    gtk_widget_set_halign(surface->panel_frame, GTK_ALIGN_FILL);
+    gtk_widget_set_valign(surface->panel_frame, GTK_ALIGN_FILL);
+    gtk_container_add(GTK_CONTAINER(surface->revealer), surface->panel_frame);
 
-    panel_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, PANEL_BUTTON_SPACING);
-    gtk_widget_set_name(panel_box, "power-panel-content");
-    gtk_container_set_border_width(GTK_CONTAINER(panel_box), PANEL_CONTENT_MARGIN);
-    gtk_container_add(GTK_CONTAINER(panel_frame), panel_box);
+    surface->panel_box = gtk_box_new(
+        GTK_ORIENTATION_VERTICAL, PANEL_BUTTON_SPACING);
+    gtk_widget_set_name(surface->panel_box, "power-panel-content");
+    gtk_container_set_border_width(
+        GTK_CONTAINER(surface->panel_box), PANEL_CONTENT_MARGIN);
+    gtk_container_add(GTK_CONTAINER(surface->panel_frame), surface->panel_box);
 
     for (int i = 0; i < ACTION_COUNT; i++) {
-        buttons[i] = create_action_button((PanelAction)i);
-        gtk_box_pack_start(GTK_BOX(panel_box), buttons[i], FALSE, FALSE, 0);
+        surface->buttons[i] = create_action_button(surface, (PanelAction)i);
+        gtk_box_pack_start(GTK_BOX(surface->panel_box), surface->buttons[i],
+                           FALSE, FALSE, 0);
     }
 
-    gtk_widget_hide(window);
-    DEBUG_LOG("create_window done");
+    refresh_panel_geometry(surface);
+    gtk_widget_hide(surface->window);
 }
 
 static gboolean acquire_single_instance_lock(void) {
@@ -841,22 +948,31 @@ static gboolean finish_self_test(gpointer data) {
 static gboolean run_self_test(gpointer data) {
     (void)data;
     DEBUG_LOG("self-test start");
-
-    for (int i = 0; i < ACTION_COUNT; i++) {
-        show_panel();
-        g_signal_emit_by_name(buttons[i], "clicked");
+    PanelSurface *surface = panel_surfaces && panel_surfaces->len
+        ? g_ptr_array_index(panel_surfaces, 0) : NULL;
+    if (!surface) {
+        gtk_main_quit();
+        return G_SOURCE_REMOVE;
     }
 
-    show_panel();
-    click_press_at(screen_width - 10, 18);
-    click_release_at(screen_width - 10, 18);
+    for (int i = 0; i < ACTION_COUNT; i++) {
+        show_panel(surface);
+        g_signal_emit_by_name(surface->buttons[i], "clicked");
+    }
 
-    show_panel();
-    click_press_at(200, 300);
-    click_release_at(200, 300);
+    show_panel(surface);
+    int zone_y = popup_at_bottom
+        ? surface->screen_height - bar_height / 2 : bar_height / 2;
+    click_press_at(surface, surface->screen_width - 10, zone_y);
+    click_release_at(surface, surface->screen_width - 10, zone_y);
 
-    hide_panel_now();
-    g_print("self-test finished, panel_visible=%d\n", panel_visible);
+    show_panel(surface);
+    click_press_at(surface, 200, 300);
+    click_release_at(surface, 200, 300);
+
+    hide_panel_now(surface);
+    g_print("self-test finished, surfaces=%u, panel_visible=%d\n",
+            panel_surfaces->len, surface->panel_visible);
     g_timeout_add(100, finish_self_test, NULL);
     return G_SOURCE_REMOVE;
 }
@@ -898,8 +1014,33 @@ int main(int argc, char **argv) {
     DEBUG_LOG("loading css");
     load_css();
     load_scaled_css();
-    DEBUG_LOG("creating window");
-    create_window();
+    GdkDisplay *display = gdk_display_get_default();
+    int monitor_count = display
+        ? gdk_display_get_n_monitors(display) : 0;
+    if (monitor_count <= 0) {
+        fprintf(stderr, "power-panel: no monitors reported by GDK\n");
+        return 1;
+    }
+    panel_surfaces = g_ptr_array_new_with_free_func(g_free);
+    DEBUG_LOG("creating %d monitor-targeted layer surfaces", monitor_count);
+    for (int i = 0; i < monitor_count; i++) {
+        GdkMonitor *monitor = gdk_display_get_monitor(display, i);
+        if (!monitor) {
+            continue;
+        }
+        PanelSurface *surface = g_new0(PanelSurface, 1);
+        surface->monitor = monitor;
+        surface->monitor_index = i;
+        surface->panel_w = PANEL_WIDTH;
+        surface->panel_h = PANEL_HEIGHT;
+        update_surface_geometry(surface);
+        g_ptr_array_add(panel_surfaces, surface);
+        create_window(surface);
+    }
+    if (panel_surfaces->len == 0) {
+        fprintf(stderr, "power-panel: failed to create monitor surfaces\n");
+        return 1;
+    }
 
 #ifdef POWER_PANEL_TEST
     if (self_test) {
@@ -913,5 +1054,6 @@ int main(int argc, char **argv) {
 
     DEBUG_LOG("entering gtk_main");
     gtk_main();
+    g_ptr_array_free(panel_surfaces, TRUE);
     return 0;
 }

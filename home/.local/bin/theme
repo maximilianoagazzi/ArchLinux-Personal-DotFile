@@ -21,7 +21,7 @@ sys.path.insert(0, str(PROJECT))
 sys.dont_write_bytecode = True
 from theme_schema import (
     LEGACY_ALIASES, derive_background_colors, normalize_color,
-    schema_conflicts, validate_schema,
+    resolve_bar_alpha, resolve_bar_color, schema_conflicts, validate_schema,
 )
 
 STATE = HOME / ".local/state/theme"
@@ -31,8 +31,8 @@ USER_PROFILES = PROJECT / "profiles/user"
 PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 PROFILE_APPLY_COMPONENTS = (
     "foot", "hyprland", "dunst", "wofi", "wofi-apps", "waybar",
-    "power_panel", "user-panel", "desktop-icons", "wofi-context-menu",
-    "system-dialogs", "btop",
+    "wlogout", "power_panel", "user-panel", "desktop-icons", "wofi-context-menu",
+    "system-dialogs", "btop", "gtk", "qt",
 )
 ALPHA_KEYS = {
     "alpha_window": "ui.alpha_window", "alpha_hover": "ui.alpha_hover",
@@ -50,6 +50,8 @@ TARGETS = {
              ("wofi-apps.css", HOME/".config/wofi/apps.css")],
     "waybar": [("style.css", HOME/".config/waybar/style.css"),
                ("mocha.css", HOME/".config/waybar/mocha.css"),
+               ("capsule-active.svg", HOME/".config/waybar/icons/capsule-active.svg"),
+               ("capsule-hover.svg", HOME/".config/waybar/icons/capsule-hover.svg"),
                ("modules.json", HOME/".config/waybar/modules.json"),
                ("taskbar-style.conf", HOME/".config/waybar/taskbar-style.conf"),
                ("waybar-config.jsonc", HOME/".config/waybar/config"),
@@ -59,11 +61,29 @@ TARGETS = {
     "user-panel": [("user-panel.css", HOME/".config/waybar/user-panel/style.css")],
     "desktop-icons": [("desktop-icons.css", HOME/".config/desktop-icons/style.css")],
     "wofi-context-menu": [("wofi-context-menu.css", HOME/".config/wofi-apps/context-menu.css")],
-    "system-dialogs": [("system-dialogs.css", HOME/".config/palette/system-dialogs.css")],
+    "system-dialogs": [
+        ("system-dialogs.css", HOME/".config/palette/system-dialogs.css"),
+        ("polkit-qtquickcontrols.conf", HOME/".config/polkit-agent-theme/qtquickcontrols2.conf"),
+        ("polkit-kdeglobals.conf", HOME/".config/polkit-agent-theme/kdeglobals"),
+        ("polkit-kde-colors.conf", HOME/".local/share/polkit-agent-theme/color-schemes/PolkitPurple.colors"),
+        ("polkit-qt6ct.conf", HOME/".config/polkit-agent-theme/qt6ct/qt6ct.conf"),
+        ("polkit-qt6ct-colors.conf", HOME/".config/polkit-agent-theme/qt6ct/colors/PolkitPurple.conf"),
+    ],
+    "wlogout": [("wlogout.css", HOME/".config/wlogout/style.css")],
+    "gtk": [("gtk-3.css", HOME/".config/gtk-3.0/gtk.css"),
+            ("gtk-4.css", HOME/".config/gtk-4.0/gtk.css")],
+    "qt": [("qt6ct.conf", HOME/".config/qt6ct/qt6ct.conf"),
+           ("qt6ct-colors.conf", HOME/".config/qt6ct/colors/MochaPurple.conf"),
+           ("qt6ct-app-text.qss", HOME/".config/qt6ct/qss/mocha-app-text.qss"),
+           ("kdeglobals", HOME/".config/kdeglobals"),
+           ("kde-colors.colors", HOME/".local/share/color-schemes/MochaPurple.colors"),
+           ("kvantum-selection.conf", HOME/".config/Kvantum/kvantum.kvconfig"),
+           ("kvantum-mocha.kvconfig", HOME/".config/Kvantum/MochaPurple/MochaPurple.kvconfig"),
+           ("kvantum-mocha.svg", HOME/".config/Kvantum/MochaPurple/MochaPurple.svg")],
     "wofi-apps": [("wofi-apps.css", HOME/".config/wofi/apps.css")],
     "wofi-style": [("wofi-style.css", HOME/".config/wofi/style.css")],
 }
-MIGRATED_COMPONENTS = ("foot", "hyprland", "btop", "wofi-context-menu", "system-dialogs", "desktop-icons", "wofi-apps", "dunst", "wofi-style", "waybar", "power_panel", "user-panel")
+MIGRATED_COMPONENTS = ("foot", "hyprland", "btop", "wofi-context-menu", "system-dialogs", "wlogout", "desktop-icons", "wofi-apps", "dunst", "wofi-style", "waybar", "power_panel", "user-panel", "gtk", "qt")
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 VERBOSE = False
 WARNED_CONFLICT_SIGNATURES = set()
@@ -111,6 +131,8 @@ def validate(cfg):
                    "system_dialog.button_alpha"]
     for key in alpha_paths:
         value = at(cfg, key)
+        if isinstance(value, str) and value.lower() == "global" and key.startswith("system_dialog."):
+            continue
         if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0.0 <= value <= 1.0:
             raise ValueError(f"{key}: alpha debe ser número entre 0 y 1")
     for section in ("waybar", "power_panel", "user_panel", "desktop_icons", "context_menu"):
@@ -178,17 +200,19 @@ def validate(cfg):
         value = hyprland.get(key)
         if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value <= 128:
             raise ValueError(f"hyprland.{key}: valor fuera del rango 0–128")
-    for key in ("bar_part_of_window", "bar_precedence_over_border", "bar_title_enabled"):
-        if not isinstance(hyprland.get(key), bool):
+    for key in ("bar_blur", "bar_part_of_window", "bar_precedence_over_border", "bar_title_enabled"):
+        if key in hyprland and not isinstance(hyprland[key], bool):
             raise ValueError(f"hyprland.{key}: debe ser true/false")
     for key in ("bar_text_font", "bar_buttons_alignment"):
         if not isinstance(hyprland.get(key), str) or not hyprland[key].strip():
             raise ValueError(f"hyprland.{key}: texto vacío")
-    if not isinstance(hyprland.get("bar_background"), str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", hyprland["bar_background"]):
-        raise ValueError("hyprland.bar_background: se requiere #RRGGBB")
+    if not isinstance(hyprland.get("bar_background"), str):
+        raise ValueError("hyprland.bar_background: se requiere un color o rol de tema")
+    resolve_bar_color(cfg, hyprland["bar_background"])
     alpha = hyprland.get("bar_alpha")
     if not isinstance(alpha, (int, float)) or isinstance(alpha, bool) or not 0 <= alpha <= 1:
         raise ValueError("hyprland.bar_alpha: alpha debe ser número entre 0 y 1")
+    resolve_bar_alpha(cfg, hyprland.get("bar_alpha_source", "bar"))
     rules = hyprland.get("window_opacity", {})
     if not isinstance(rules, dict):
         raise ValueError("hyprland.window_opacity debe ser una tabla")
@@ -235,6 +259,13 @@ def set_value(name, raw):
         if not COLOR_RE.fullmatch(raw):
             raise ValueError("btop.background debe ser #RRGGBB o 'none'")
         new = raw.lower()
+    elif path.startswith("btop."):
+        if raw.lower() == "global":
+            new = "global"
+        elif COLOR_RE.fullmatch(raw):
+            new = raw.lower()
+        else:
+            raise ValueError(f"{path} debe ser #RRGGBB o 'global'")
     elif isinstance(old, bool):
         if raw.lower() not in {"true", "false"}:
             raise ValueError("valor booleano debe ser true o false")
@@ -305,7 +336,7 @@ def set_value(name, raw):
     print(f"Lugar editable único: {path} en theme.toml; las secciones [compat.*] no son editables por separado.")
     warn_schema_conflicts(candidate)
     hyprland_color_tokens = {"color.accent", "color.dialog_background", "color.surface0", "color.crust", "color.text", "semantic.danger"}
-    tint_components = "foot,btop,dunst,wofi,wofi-apps,waybar,power_panel,user-panel,desktop-icons,wofi-context-menu,system-dialogs,hyprland"
+    tint_components = "foot,btop,dunst,wofi,wofi-apps,waybar,wlogout,power_panel,user-panel,desktop-icons,wofi-context-menu,system-dialogs,hyprland"
     component = tint_components if path in {"derived.tint_backgrounds", "derived.tint_strength", "color.accent"} else "foot,btop" if name.startswith("terminal.") else "foot" if path == "ui.alpha_terminal" else "btop" if name.startswith("btop.") else "foot,hyprland" if path == "blur.blur_enabled" else "hyprland" if name.startswith(("hyprland.", "window_border.", "blur.")) or name in hyprland_color_tokens else "waybar" if path.startswith("waybar.") else "power_panel" if path.startswith("power_panel.") else "desktop-icons" if path.startswith("desktop_icons.") else "wofi-context-menu" if path.startswith("context_menu.") else None
     if component:
         print(f"Guardado en theme.toml. Para verlo, ejecutá: theme apply --only {component} --accept-diff")
@@ -590,10 +621,21 @@ def migrated_components_notice():
 
 
 def desktop_icons_pid_snapshot():
-    pids = process_ids(HOME/".local/bin/desktop-icons")
+    executable = (HOME/".local/bin/desktop-icons").resolve()
+    pids = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            argv = (entry/"cmdline").read_bytes().split(b"\0")
+            if any(Path(os.fsdecode(arg)).resolve() == executable
+                   for arg in argv if arg):
+                pids.append(int(entry.name))
+        except (OSError, RuntimeError, ValueError):
+            continue
     if len(pids) > 1:
         raise RuntimeError(f"se esperaba como máximo un desktop-icons activo; encontrados: {pids}")
-    return pids
+    return sorted(pids)
 
 
 def verify_desktop_icons_pid(before, action):
@@ -605,6 +647,74 @@ def verify_desktop_icons_pid(before, action):
         print(f"desktop-icons: GFileMonitor; PID conservado: {before[0]} (sin reinicio)")
     else:
         print("desktop-icons: no estaba ejecutándose; no se lanzó ni reinició")
+
+
+def desktop_icons_css_changed(staging=None):
+    installed = HOME/".config/desktop-icons/style.css"
+    staged = Path(staging or STATE/"staging")/"desktop-icons.css"
+    return staged.is_file() and (
+        not installed.is_file() or installed.read_bytes() != staged.read_bytes()
+    )
+
+
+def restart_desktop_icons():
+    """Restart only the desktop-icons supervisor, never wallpaper/video services."""
+    executable = HOME/".local/bin/desktop-icons"
+    pids = desktop_icons_pid_snapshot()
+    if not pids:
+        print("desktop-icons no estaba corriendo; no se lanzó ni reinició")
+        return False
+    if len(pids) != 1:
+        raise RuntimeError(f"hay más de un supervisor desktop-icons activo: {pids}; no se reinició ninguno")
+
+    pid = pids[0]
+    instance_executable = HOME/".local/bin/desktop-icons-instance"
+    old_instances = set(process_ids(instance_executable))
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+
+    for _ in range(140):
+        supervisor_running = pid in desktop_icons_pid_snapshot()
+        instances_running = old_instances.intersection(process_ids(instance_executable))
+        if not supervisor_running and not instances_running:
+            break
+        time.sleep(0.05)
+    else:
+        raise RuntimeError(
+            f"desktop-icons no terminó dentro del timeout; supervisor PID {pid}, "
+            f"instancias restantes: {sorted(old_instances.intersection(process_ids(instance_executable)))}"
+        )
+
+    logs = STATE/"logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    log_path = logs/"desktop-icons.log"
+    env = session_environment("desktop-icons", log_path=log_path)
+    with log_path.open("ab") as log:
+        child = subprocess.Popen(
+            [str(executable)], env=env, start_new_session=True,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log,
+        )
+    time.sleep(0.3)
+    if child.poll() is not None:
+        raise RuntimeError(
+            f"desktop-icons salió al iniciar (código {child.returncode}); ver {log_path}"
+        )
+    running_pids = desktop_icons_pid_snapshot()
+    if running_pids != [child.pid]:
+        raise RuntimeError(
+            f"se esperaba el supervisor desktop-icons PID {child.pid}; encontrados: {running_pids}"
+        )
+    print(f"desktop-icons reiniciado solamente; nuevo PID: {child.pid}")
+    return True
+
+
+def restart_desktop_icons_if_css_changed(changed):
+    if changed:
+        return restart_desktop_icons()
+    print("desktop-icons: CSS sin cambios; no se reinició")
+    return False
 
 
 def apply_color_command(kind, raw_color, dry_run=False, only=None):
@@ -625,7 +735,13 @@ def apply_color_command(kind, raw_color, dry_run=False, only=None):
         return
 
     if kind == "accent":
-        values = {"color.accent": color}
+        # Keep the legacy one-shot command unified across the newly separated
+        # application and Shell accents, as well as Foot/btop's legacy role.
+        values = {
+            "color.accent": color,
+            "ui.accent": color,
+            "shell.accent": color,
+        }
     else:
         derived = derive_background_colors(color, cfg)
         values = {f"color.{key}": value for key, value in derived.items() if key in cfg["color"]}
@@ -664,6 +780,137 @@ def process_ids(executable):
     return found
 
 
+SESSION_ENV_KEYS = (
+    "HYPRLAND_INSTANCE_SIGNATURE",
+    "XDG_RUNTIME_DIR",
+    "WAYLAND_DISPLAY",
+    "DISPLAY",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "XDG_SESSION_TYPE",
+    "XDG_CURRENT_DESKTOP",
+    "PATH",
+)
+CRITICAL_SESSION_ENV_KEYS = frozenset({
+    "HYPRLAND_INSTANCE_SIGNATURE", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY",
+})
+SESSION_COMPONENT_LOGS = {
+    "power_panel": "power-panel.log",
+    "user-panel": "user-panel-restart.log",
+    "desktop-icons": "desktop-icons.log",
+    "waybar": "waybar-restart.log",
+}
+
+
+def log_apply_event(component, event, detail=""):
+    """Append a timestamped process lifecycle event without blocking Apply."""
+    log_path = STATE / "logs" / "apply.log"
+    line = (
+        f"{datetime.now().astimezone().isoformat(timespec='milliseconds')} "
+        f"{component} {event}"
+        + (f" {detail}" if detail else "")
+        + "\n"
+    )
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("a", encoding="utf-8") as log:
+            log.write(line)
+    except OSError as error:
+        print(f"AVISO: no se pudo escribir {log_path}: {error}", file=sys.stderr)
+
+
+def read_process_environment(pid, proc_root=Path("/proc")):
+    """Read a process' initial environment from procfs; never imports it."""
+    try:
+        raw = (Path(proc_root) / str(pid) / "environ").read_bytes()
+    except OSError:
+        return {}
+    result = {}
+    for item in raw.split(b"\0"):
+        if b"=" in item:
+            key, value = item.split(b"=", 1)
+            result[os.fsdecode(key)] = os.fsdecode(value)
+    return result
+
+
+def read_process_command_line(pid, proc_root=Path("/proc")):
+    try:
+        raw = (Path(proc_root) / str(pid) / "cmdline").read_bytes()
+    except OSError:
+        return []
+    return [os.fsdecode(item) for item in raw.split(b"\0") if item]
+
+
+def session_process_environment(proc_root=Path("/proc")):
+    """Choose the richest live Waybar/Hyprland session environment."""
+    try:
+        entries = list(Path(proc_root).iterdir())
+    except OSError:
+        return None, {}
+    candidates = []
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            executable_name = (entry / "exe").resolve().name
+        except OSError:
+            continue
+        executable_name = executable_name.removesuffix(" (deleted)").casefold()
+        if executable_name not in {"waybar", "hyprland"}:
+            continue
+        env = read_process_environment(entry.name, proc_root)
+        score = sum(bool(env.get(key)) for key in SESSION_ENV_KEYS)
+        if score:
+            # Prefer Waybar on ties; Hyprland is the fallback session source.
+            candidates.append(
+                (score, executable_name == "waybar", executable_name, env)
+            )
+    if not candidates:
+        return None, {}
+    _score, _waybar_tiebreak, name, env = max(
+        candidates, key=lambda item: (item[0], item[1])
+    )
+    return name, env
+
+
+def session_environment(component, *, base_env=None, proc_root=Path("/proc"),
+                        current_env=None, log_path=None):
+    """Use live session values first and the current process as fallback."""
+    current = dict(os.environ if current_env is None else current_env)
+    env = dict(base_env or {})
+    env.update(current)
+    source, session = session_process_environment(proc_root)
+    for key in SESSION_ENV_KEYS:
+        value = session.get(key) or current.get(key)
+        if value:
+            env[key] = value
+        else:
+            env.pop(key, None)
+
+    missing = [key for key in SESSION_ENV_KEYS if not env.get(key)]
+    missing_critical = sorted(CRITICAL_SESSION_ENV_KEYS.intersection(missing))
+    if missing_critical:
+        path = Path(log_path) if log_path else (
+            STATE / "logs" / SESSION_COMPONENT_LOGS.get(
+                component, f"{component}.log"
+            )
+        )
+        warning = (
+            f"{datetime.now().isoformat(timespec='seconds')} "
+            f"WARNING {component}: faltan variables de entorno de sesión: "
+            f"{', '.join(missing)}; críticas: "
+            f"{', '.join(missing_critical) if missing_critical else 'ninguna'}; "
+            f"fuente: {source or 'entorno actual'}\n"
+        )
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as log:
+                log.write(warning)
+        except OSError as error:
+            print(f"{warning.rstrip()} (no se pudo escribir {path}: {error})",
+                  file=sys.stderr)
+    return env
+
+
 def reload_waybar():
     pids = process_ids("/usr/bin/waybar")
     if len(pids) != 1:
@@ -674,6 +921,49 @@ def reload_waybar():
     if pid not in process_ids("/usr/bin/waybar"):
         raise RuntimeError("Waybar dejó de estar activo tras SIGUSR2; no se reinició")
     print(f"Waybar recargó CSS con SIGUSR2; PID conservado: {pid}")
+
+
+def restart_waybar():
+    """Restart Waybar so position/configuration changes take effect."""
+    executable = Path("/usr/bin/waybar")
+    pids = process_ids(executable)
+    if len(pids) != 1:
+        raise RuntimeError(f"se esperaba un único Waybar activo; encontrados: {pids}")
+    pid = pids[0]
+    log_apply_event("Waybar", "reinicio-solicitado")
+    argv = read_process_command_line(pid)
+    if not argv:
+        raise RuntimeError(f"no se pudo leer la línea de comandos de Waybar PID {pid}")
+    env = session_environment(
+        "waybar", base_env=read_process_environment(pid)
+    )
+    os.kill(pid, signal.SIGTERM)
+    for _ in range(40):
+        if pid not in process_ids(executable):
+            break
+        time.sleep(0.05)
+    else:
+        raise RuntimeError(f"Waybar PID {pid} no terminó; no se lanzó otra instancia")
+    child = subprocess.Popen(
+        argv, env=env, start_new_session=True,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    time.sleep(0.35)
+    if child.poll() is not None or child.pid not in process_ids(executable):
+        raise RuntimeError(f"Waybar no quedó activo tras reiniciar (PID {child.pid})")
+    log_apply_event("Waybar", "reiniciado", f"pid={child.pid}")
+    print(f"Waybar reiniciado por cambio de configuración; PID anterior {pid}, nuevo PID {child.pid}")
+
+
+def waybar_config_position_changed(active_config, staged_config):
+    position_re = re.compile(r'"position"\s*:\s*"(top|bottom)"')
+    active_match = position_re.search(active_config)
+    staged_match = position_re.search(staged_config)
+    return (
+        active_match is not None and staged_match is not None
+        and active_match.group(1) != staged_match.group(1)
+    )
 
 
 def refresh_taskbar_slots():
@@ -693,7 +983,7 @@ def refresh_taskbar_slots():
     print("Seis slots de la cápsula central actualizados según taskbar_style")
 
 
-def restart_power_panel():
+def restart_power_panel(reason="cambio de configuración"):
     executable = HOME / ".local/bin/waybar-power-panel"
     pids = process_ids(executable)
     if len(pids) > 1:
@@ -707,10 +997,41 @@ def restart_power_panel():
             time.sleep(0.05)
         else:
             raise RuntimeError(f"el panel de energía PID {pid} no terminó; no se lanzó otro")
-    child = subprocess.Popen([str(executable)], start_new_session=True)
+    logs = STATE / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    log_path = logs / "power-panel.log"
+    env = session_environment("power_panel", log_path=log_path)
+    env.pop("WAYBAR_POWER_PANEL_DEBUG", None)
+    waybar_running = bool(process_ids("/usr/bin/waybar"))
+    timestamp = datetime.now().astimezone().isoformat(timespec="milliseconds")
+    launch_note = (
+        f"{timestamp} power-panel launch reason={reason!r} "
+        f"waybar_running={str(waybar_running).lower()}\n"
+    )
+    log_apply_event(
+        "Power Panel", "reinicio-solicitado",
+        f"motivo={reason!r} waybar_running={str(waybar_running).lower()}",
+    )
+    with log_path.open("ab") as log:
+        log.write(launch_note.encode("utf-8"))
+        log.flush()
+        child = subprocess.Popen(
+            [str(executable)], env=env, start_new_session=True,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log,
+        )
     time.sleep(0.3)
     if child.poll() is not None:
-        raise RuntimeError(f"el panel de energía salió al iniciar (código {child.returncode})")
+        raise RuntimeError(
+            f"el panel de energía salió al iniciar (código {child.returncode}); "
+            f"ver {log_path}"
+        )
+    running_pids = process_ids(executable)
+    if running_pids != [child.pid]:
+        raise RuntimeError(
+            f"se esperaba una sola instancia del panel de energía "
+            f"(PID {child.pid}); encontrados: {running_pids}"
+        )
+    log_apply_event("Power Panel", "reiniciado", f"pid={child.pid}")
     print(f"Panel de energía reiniciado solamente; nuevo PID: {child.pid}")
 
 
@@ -721,30 +1042,32 @@ def read_user_panel_process(executable):
     if not pids:
         return None
     pid = pids[0]
-    proc = Path("/proc") / str(pid)
-    raw_args = (proc / "cmdline").read_bytes().split(b"\0")
-    raw_args = [item for item in raw_args if item]
-    if not raw_args:
+    argv = read_process_command_line(pid)
+    if not argv:
         raise RuntimeError(f"no se pudo leer la línea de comandos del user-panel PID {pid}")
-    env = {}
-    for item in (proc / "environ").read_bytes().split(b"\0"):
-        if b"=" in item:
-            key, value = item.split(b"=", 1)
-            env[os.fsdecode(key)] = os.fsdecode(value)
-    return {"pid": pid, "argv": [str(executable)] + [os.fsdecode(arg) for arg in raw_args[1:]], "env": env}
+    env = read_process_environment(pid)
+    return {"pid": pid, "argv": [str(executable), *argv[1:]], "env": env}
 
 
 def launch_user_panel(executable, state):
     logs = STATE/"logs"
     logs.mkdir(parents=True, exist_ok=True)
     log_path = logs/"user-panel-restart.log"
+    env = session_environment(
+        "user-panel", base_env=state.get("env"), log_path=log_path
+    )
+    log_apply_event(
+        "User Panel", "relanzamiento-solicitado",
+        f"pid_anterior={state.get('pid', 'desconocido')}",
+    )
     with log_path.open("ab") as log:
         child = subprocess.Popen(
-            state["argv"], env=state["env"], start_new_session=True,
+            state["argv"], env=env, start_new_session=True,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log)
     time.sleep(0.35)
     if child.poll() is not None or child.pid not in process_ids(executable):
         raise RuntimeError(f"user-panel no quedó activo tras reiniciar (PID {child.pid}); ver {log_path}")
+    log_apply_event("User Panel", "relanzado", f"pid={child.pid}")
     print(f"user-panel reiniciado solamente; PID anterior {state['pid']}, nuevo PID {child.pid}")
 
 
@@ -754,6 +1077,7 @@ def restart_user_panel(state=None):
     snapshot = read_user_panel_process(executable)
     if snapshot is None:
         state["was_running"] = False
+        log_apply_event("User Panel", "sin-relanzamiento", "no-estaba-corriendo")
         print("user-panel no estaba corriendo; no se lanzó")
         return state
     state.update(snapshot)
@@ -775,13 +1099,20 @@ def apply(only, all_approved, accept_diff, config=None, operation=None):
     if not only: raise ValueError("indicá --only <componente> o --all para aplicar los componentes aprobados")
     names = [x.strip() for x in only.split(",") if x.strip()]
     if not names or len(set(names)) != len(names) or any(n not in TARGETS for n in names):
-        raise ValueError("componentes permitidos: foot,btop,dunst,wofi,wofi-style,wofi-apps,waybar,power_panel,user-panel,desktop-icons,wofi-context-menu,system-dialogs (separados por coma)")
+        raise ValueError("componentes permitidos: foot,btop,dunst,wofi,wofi-style,wofi-apps,waybar,wlogout,power_panel,user-panel,desktop-icons,wofi-context-menu,system-dialogs,gtk,qt (separados por coma)")
     cfg = load_config(Path(config).expanduser() if config else CONFIG); validate(cfg)
     warn_schema_conflicts(cfg)
-    scoped_only = names[0] if len(names) == 1 and names[0] in {"hyprland", "btop", "waybar", "power_panel", "user-panel", "desktop-icons", "wofi-context-menu", "system-dialogs", "wofi-apps", "wofi-style", "dunst"} else None
+    scoped_only = names[0] if len(names) == 1 and names[0] in {"hyprland", "btop", "waybar", "wlogout", "power_panel", "user-panel", "desktop-icons", "wofi-context-menu", "system-dialogs", "wofi-apps", "wofi-style", "dunst", "gtk", "qt"} else None
     new_hyprland = names == ["hyprland"] and all(not target.is_file() for _, target in TARGETS["hyprland"])
     new_desktop_icons = names == ["desktop-icons"] and all(not target.is_file() for _, target in TARGETS["desktop-icons"])
     new_context_menu = names == ["wofi-context-menu"] and all(not target.is_file() for _, target in TARGETS["wofi-context-menu"])
+    new_wlogout = names == ["wlogout"] and all(not target.is_file() for _, target in TARGETS["wlogout"])
+    new_gtk = names == ["gtk"] and all(not target.is_file() for _, target in TARGETS["gtk"])
+    new_qt = names == ["qt"] and all(not target.is_file() for _, target in TARGETS["qt"])
+    allow_absent_qt = names == ["qt"] and any(not target.is_file() for _, target in TARGETS["qt"])
+    allow_absent_system_dialogs = names == ["system-dialogs"] and any(
+        not target.is_file() for _, target in TARGETS["system-dialogs"]
+    )
     gen = call_generator(False, config, scoped_only, quiet_conflicts=True)
     if gen.returncode:
         raise RuntimeError("falló generación en staging:\n" + gen.stdout)
@@ -789,23 +1120,40 @@ def apply(only, all_approved, accept_diff, config=None, operation=None):
     if checked.returncode:
         print("El perfil produce diferencias respecto de los archivos activos; diff explícito:\n")
         print(checked.stdout, end="")
-        if not accept_diff and not new_desktop_icons and not new_context_menu:
+        if not accept_diff and not new_desktop_icons and not new_context_menu and not new_wlogout:
             raise RuntimeError("no se aplicó nada. Revisá el diff y repetí con --accept-diff si es el cambio esperado")
-        if new_desktop_icons or new_context_menu:
+        if new_desktop_icons or new_context_menu or new_wlogout:
             print("El CSS nuevo no existía; se acepta como archivo nuevo.")
         else:
             print("Diff aceptado explícitamente por --accept-diff.")
     selected = [(component, name, target) for component in names for name, target in TARGETS[component]]
+    staging = STATE/"staging"
+    changed_components = {
+        component
+        for component, name, target in selected
+        if not target.is_file()
+        or target.read_bytes() != (staging/name).read_bytes()
+    }
     taskbar_style_changed = False
     if "waybar" in names:
         taskbar_target = HOME/".config/waybar/taskbar-style.conf"
-        taskbar_staged = STATE/"staging/taskbar-style.conf"
+        taskbar_staged = staging/"taskbar-style.conf"
         taskbar_style_changed = taskbar_target.read_text(encoding="utf-8") != taskbar_staged.read_text(encoding="utf-8")
-    desktop_pids_before = desktop_icons_pid_snapshot() if "desktop-icons" in names else []
+    waybar_position_changed = False
+    if "waybar" in names:
+        active_config = HOME/".config/waybar/config"
+        staged_config = staging/"waybar-config.jsonc"
+        waybar_position_changed = waybar_config_position_changed(
+            active_config.read_text(encoding="utf-8"),
+            staged_config.read_text(encoding="utf-8"),
+        )
+    desktop_css_changed = (
+        "desktop-icons" in names and desktop_icons_css_changed(STATE/"staging")
+    )
     for component, name, target in selected:
         if target.exists() and not target.is_file():
             raise RuntimeError(f"el destino existe pero no es un archivo: {target}")
-        if not target.is_file() and not ((new_desktop_icons and component == "desktop-icons") or (new_context_menu and component == "wofi-context-menu") or (new_hyprland and component == "hyprland")):
+        if not target.is_file() and not ((new_desktop_icons and component == "desktop-icons") or (new_context_menu and component == "wofi-context-menu") or (new_wlogout and component == "wlogout") or (new_hyprland and component == "hyprland") or (new_gtk and component == "gtk") or (allow_absent_qt and component == "qt") or (allow_absent_system_dialogs and component == "system-dialogs")):
             raise RuntimeError(f"falta destino activo: {target}")
     backup = STATE/"backups"/f"apply-{stamp()}"
     files_dir = backup/"files"; files_dir.mkdir(parents=True, exist_ok=False)
@@ -830,8 +1178,8 @@ def apply(only, all_approved, accept_diff, config=None, operation=None):
     (STATE/"last-apply").write_text(str(backup), encoding="utf-8")
 
     staging = STATE/"staging"
-    applied_components = []
     user_panel_state = {}
+    restart_attempted = set()
     try:
         for component in names:
             for name, target in TARGETS[component]:
@@ -839,29 +1187,68 @@ def apply(only, all_approved, accept_diff, config=None, operation=None):
                 tmp = target.with_name(target.name+f".theme-tmp-{os.getpid()}")
                 shutil.copy2(staging/name, tmp)
                 os.replace(tmp, target)
-            applied_components.append(component)
             print(f"Aplicado: {component}")
-            if component == "dunst":
+
+        # Defer every reload/restart until every selected component's files
+        # have been installed. In particular, both GTK panels read the shared
+        # popup-position.conf only once, during process startup.
+        for component in names:
+            if component == "dunst" and component in changed_components:
                 reload_result = subprocess.run(["dunstctl", "reload"], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 if reload_result.returncode:
                     print("AVISO: Dunst no confirmó reload: "+reload_result.stdout.strip())
                 else: print("Recarga solicitada: dunstctl reload")
+            elif component == "dunst":
+                print("Dunst: sin cambios; no se solicitó reload")
             elif component == "foot": print("foot: afecta nuevas ventanas; no se reinició ninguna")
             elif component == "btop": print("btop: tema instalado; btop lo leerá al próximo inicio; no se reinició nada")
             elif component == "hyprland": print("Hyprland: include temático instalado; no se recargó Hyprland")
             elif component == "wofi": print("Wofi: CSS se verá al abrir el menú; no se lanzó ni reinició")
-            elif component == "waybar":
+            elif component == "waybar" and component in changed_components:
                 if taskbar_style_changed:
                     refresh_taskbar_slots()
-                reload_waybar()
-            elif component == "power_panel": restart_power_panel()
-            elif component == "user-panel": restart_user_panel(user_panel_state)
-            elif component == "desktop-icons": print("desktop-icons: CSS reemplazado atómicamente; esperando GFileMonitor")
+                if waybar_position_changed:
+                    restart_attempted.add("waybar")
+                    restart_waybar()
+                else:
+                    reload_waybar()
+            elif component == "waybar":
+                print("Waybar: sin cambios; no se recargó")
+            elif component == "power_panel" and (
+                component in changed_components or waybar_position_changed
+            ):
+                restart_attempted.add("power_panel")
+                restart_power_panel(
+                    "waybar.position nueva"
+                    if waybar_position_changed else "power_panel modificado"
+                )
+            elif component == "power_panel":
+                print("Power Panel: sin cambios efectivos; no se reinició")
+            elif component == "user-panel" and (
+                component in changed_components or waybar_position_changed
+            ):
+                restart_attempted.add("user-panel")
+                restart_user_panel(user_panel_state)
+            elif component == "user-panel":
+                print("User Panel: sin cambios efectivos; no se reinició")
+            elif component == "desktop-icons":
+                if desktop_css_changed:
+                    restart_attempted.add("desktop-icons")
+                restart_desktop_icons_if_css_changed(desktop_css_changed)
             elif component == "wofi-context-menu": print("wofi-context-menu: CSS instalado; se leerá al abrir el próximo menú; no requiere monitor ni reinicio")
-            elif component == "system-dialogs": print("system-dialogs: CSS instalado; lo leerán los diálogos al abrirse; no requiere recarga")
+            elif component == "system-dialogs": print("system-dialogs: GTK CSS y paleta Qt Quick instalados; reiniciá el agente Polkit para leer la paleta nueva")
             elif component == "wofi-apps": print("wofi-apps: CSS instalado; se leerá al abrir la próxima grilla; no se tocó wofi-style.css")
-        if "desktop-icons" in names:
-            verify_desktop_icons_pid(desktop_pids_before, "apply")
+            elif component == "qt": print("qt: paleta Qt6CT/KDE instalada; las apps Qt la leerán al próximo inicio; no se reinició nada")
+        # A direct `--only waybar` still changes the shared geometry contract.
+        # Restart any live panel consumer even when its CSS component was not
+        # explicitly included in the selected component list.
+        if waybar_position_changed:
+            if "power_panel" not in names:
+                restart_attempted.add("power_panel")
+                restart_power_panel("waybar.position nueva")
+            if "user-panel" not in names:
+                restart_attempted.add("user-panel")
+                restart_user_panel(user_panel_state)
     except Exception:
         # Ante un error de recarga, dejar todos los destinos como estaban.
         for component, name, target in selected:
@@ -871,15 +1258,21 @@ def apply(only, all_approved, accept_diff, config=None, operation=None):
             else:
                 tmp = target.with_name(target.name+f".rollback-tmp-{os.getpid()}")
                 shutil.copy2(item["backup"], tmp); os.replace(tmp, target)
-        if "waybar" in applied_components:
+        if "waybar" in restart_attempted:
             try:
                 if taskbar_style_changed:
                     refresh_taskbar_slots()
-                reload_waybar()
+                if waybar_position_changed:
+                    restart_waybar()
+                else:
+                    reload_waybar()
             except Exception as error: print(f"AVISO: Waybar no confirmó recarga tras rollback: {error}")
-        if "power_panel" in applied_components:
+        if "power_panel" in restart_attempted:
             try: restart_power_panel()
             except Exception as error: print(f"AVISO: panel no confirmó reinicio tras rollback: {error}")
+        if "desktop-icons" in restart_attempted:
+            try: restart_desktop_icons()
+            except Exception as error: print(f"AVISO: desktop-icons no confirmó reinicio tras rollback: {error}")
         if user_panel_state.get("was_running"):
             try:
                 if process_ids(HOME/".local/bin/waybar-user-panel"):
@@ -902,12 +1295,18 @@ def revert(expected_operation=None):
         raise ValueError("no hay una operación theme accent/background reciente para revertir")
     desktop_pids_before = desktop_icons_pid_snapshot() if "desktop-icons" in manifest["components"] else []
     taskbar_style_changed = False
+    waybar_position_changed = False
     if "waybar" in manifest["components"]:
         for item in manifest["files"]:
             if item["name"] == "taskbar-style.conf" and not item.get("absent"):
                 target = Path(item["target"])
                 taskbar_style_changed = target.read_bytes() != Path(item["backup"]).read_bytes()
-                break
+            if item["name"] == "waybar-config.jsonc" and not item.get("absent"):
+                target = Path(item["target"])
+                waybar_position_changed = waybar_config_position_changed(
+                    target.read_text(encoding="utf-8"),
+                    Path(item["backup"]).read_text(encoding="utf-8"),
+                )
     # Respalda estado inmediatamente anterior al revert.
     rollback = STATE/"backups"/f"pre-revert-{stamp()}"
     (rollback/"files").mkdir(parents=True, exist_ok=False)
@@ -942,7 +1341,10 @@ def revert(expected_operation=None):
     if "waybar" in manifest["components"]:
         if taskbar_style_changed:
             refresh_taskbar_slots()
-        reload_waybar()
+        if waybar_position_changed:
+            restart_waybar()
+        else:
+            reload_waybar()
     if "power_panel" in manifest["components"]:
         restart_power_panel()
     if "user-panel" in manifest["components"]:
@@ -983,7 +1385,7 @@ def main():
     background.add_argument("--verbose", action="store_true")
     gen=sub.add_parser("generate", help="genera y opcionalmente comprueba las plantillas")
     gen.add_argument("--check", action="store_true", help="compara los destinos activos byte por byte")
-    gen.add_argument("--only", choices=["foot", "hyprland", "btop", "waybar", "power_panel", "user-panel", "desktop-icons", "wofi-context-menu", "system-dialogs", "wofi-apps", "wofi-style", "dunst"], help="limita generación/comprobación a un componente")
+    gen.add_argument("--only", choices=["foot", "hyprland", "btop", "waybar", "wlogout", "power_panel", "user-panel", "desktop-icons", "wofi-context-menu", "system-dialogs", "wofi-apps", "wofi-style", "dunst", "gtk", "qt"], help="limita generación/comprobación a un componente")
     gen.add_argument("--verbose", action="store_true")
     a=sub.add_parser(
         "apply",
@@ -996,7 +1398,7 @@ def main():
     selection.add_argument(
         "--only",
         metavar="COMPONENTES",
-        help="lista separada por comas; valores permitidos: foot,hyprland,btop,dunst,wofi,wofi-apps,waybar,power_panel,user-panel,desktop-icons,wofi-context-menu,system-dialogs",
+        help="lista separada por comas; valores permitidos: foot,hyprland,btop,dunst,wofi,wofi-apps,waybar,wlogout,power_panel,user-panel,desktop-icons,wofi-context-menu,system-dialogs,gtk,qt",
     )
     selection.add_argument(
         "--all",

@@ -1,0 +1,14 @@
+[Unit]
+Description=PolicyKit GTK authentication agent
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStartPre=%h/.local/bin/polkit-agent-theme-generate %h/.config/theme/theme.toml %h/.local/share/themes/PolkitAgentPrivate/gtk-3.0/gtk.css
+Environment=GTK_THEME=PolkitAgentPrivate
+ExecStart=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
+Restart=no
+
+[Install]
+WantedBy=graphical-session.target

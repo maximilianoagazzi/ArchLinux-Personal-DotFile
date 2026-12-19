@@ -23,9 +23,16 @@
 
 -- See https://wiki.hypr.land/Configuring/Basics/Monitors/
 hl.monitor({
-    output   = "",
-    mode     = "1280x720@60",
-    position = "auto",
+    output   = "HDMI-A-1",
+    mode     = "1920x1080@120",
+    position = "0x0",
+    scale    = 1,
+})
+
+hl.monitor({
+    output   = "DP-2",
+    mode     = "2560x1440@59.95",
+    position = "1920x0",
     scale    = 1,
 })
 
@@ -312,7 +319,7 @@ for i = 1, 10 do
 end
 
 -- Capture a selected region with the grim/slurp helper.
-hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd("/home/maxi/.local/bin/kde-screenshot"))
+hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd("/usr/bin/hyprshot -m region -o /home/maxi/Imágenes/Screenshots -f \"$(date +%Y-%m-%d_%H-%M-%S).png\""))
 
 -- Scroll through existing workspaces with mainMod + scroll
 hl.bind(mainMod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
@@ -406,32 +413,32 @@ hl.window_rule({
     float = true,
 })
 
--- Steam friend toasts: place them in Dunst's top-right corner without
--- stealing focus, animating, or adding borders/title-bar buttons. The title
--- pattern only matches notification-toast windows, never the main "Steam"
--- window.
-hl.window_rule({
-    name  = "steam-friend-toast-dunst-corner",
-    match = {
-        class = "^steam$",
-        title = "^notificationtoasts_[0-9]+_desktop$",
-    },
-
-    float               = true,
-    move                = "monitor_w-window_w-14 44",
-    no_initial_focus    = true,
-    suppress_event      = "activatefocus",
-    no_anim             = true,
-    no_blur             = true,
-    no_shadow           = true,
-    border_size         = 0,
-    decorate            = false,
-    ["hyprbars:no_bar"] = true,
-})
-
 -- Integrated title bar: 18 px tall (half the 36 px Waybar), consuming
 -- window space. Hyprbars executes button commands with their window focused.
 if hl.plugin.hyprbars then
+    -- Steam friend toasts: place them in Dunst's top-right corner without
+    -- stealing focus, animating, or adding borders/title-bar buttons. The title
+    -- pattern only matches notification-toast windows, never the main "Steam"
+    -- window.
+    hl.window_rule({
+        name  = "steam-friend-toast-dunst-corner",
+        match = {
+            class = "^steam$",
+            title = "^notificationtoasts_[0-9]+_desktop$",
+        },
+
+        float               = true,
+        move                = "monitor_w-window_w-14 44",
+        no_initial_focus    = true,
+        suppress_event      = "activatefocus",
+        no_anim             = true,
+        no_blur             = true,
+        no_shadow           = true,
+        border_size         = 0,
+        decorate            = false,
+        ["hyprbars:no_bar"] = true,
+    })
+
     hl.config({
         plugin = {
             hyprbars = {
@@ -464,17 +471,17 @@ if hl.plugin.hyprbars then
         fg_color = theme.bar_override_button_fg or theme.button_fg, size = theme.button_size,
         icon = "\u{f2d1}", action = "/home/maxi/.local/bin/hyprbars-window-control minimize",
     })
-end
 
--- Per-app hyprbars bar overrides from [hyprland.bar_overrides] in theme.toml.
--- The generated color alpha is already divided by the app's window opacity,
--- so Hyprland's own opacity multiplication yields the requested final alpha.
-for _, app in ipairs(theme.bar_overrides or {}) do
-    hl.window_rule({
-        name  = "hyprbars-bar-override-" .. app.id,
-        match = { class = app.class },
-        ["hyprbars:bar_color"] = app.color,
-    })
+    -- Per-app hyprbars bar overrides from [hyprland.bar_overrides] in theme.toml.
+    -- The generated color alpha is already divided by the app's window opacity,
+    -- so Hyprland's own opacity multiplication yields the requested final alpha.
+    for _, app in ipairs(theme.bar_overrides or {}) do
+        hl.window_rule({
+            name  = "hyprbars-bar-override-" .. app.id,
+            match = { class = app.class },
+            ["hyprbars:bar_color"] = app.color,
+        })
+    end
 end
 
 hl.on("hyprland.start",function()
@@ -488,7 +495,7 @@ hl.on("hyprland.start",function()
     hl.exec_cmd("/home/maxi/.local/bin/desktop-icons")
     hl.exec_cmd("/home/maxi/.local/bin/window-mode-memory")
 end)
-hl.on("hyprland.start",function() hl.exec_cmd("VBoxClient --clipboard --session-type wayland") end)
+hl.on("hyprland.start",function() hl.exec_cmd("command -v VBoxClient >/dev/null 2>&1 && VBoxClient --clipboard --session-type wayland") end)
 
 
 -- Per-app window opacity is sourced from [hyprland.window_opacity] in
@@ -615,7 +622,6 @@ hl.window_rule({
 
 -- Dismiss Wofi on outside left-click while letting the click reach the app below.
 hl.bind("mouse:272", hl.dsp.exec_cmd("/home/maxi/.local/bin/wofi-dismiss-outside"), {
-    mouse         = true,
     click         = true,
     non_consuming = true,
     description   = "Dismiss Wofi on outside click",
@@ -623,7 +629,6 @@ hl.bind("mouse:272", hl.dsp.exec_cmd("/home/maxi/.local/bin/wofi-dismiss-outside
 
 -- Dismiss Wofi on outside right-click; keep the click non-consuming for the app below.
 hl.bind("mouse:273", hl.dsp.exec_cmd("/home/maxi/.local/bin/wofi-dismiss-outside"), {
-    mouse         = true,
     click         = true,
     non_consuming = true,
     description   = "Dismiss Wofi on outside right-click",

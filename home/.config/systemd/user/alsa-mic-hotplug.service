@@ -1,0 +1,13 @@
+[Unit]
+Description=Restore microphone gains after front headphone jack reconnect
+Wants=pipewire.service pipewire-pulse.service wireplumber.service alsa-mic-restore.service
+After=pipewire.service pipewire-pulse.service wireplumber.service alsa-mic-restore.service
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/alsa-mic-hotplug
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

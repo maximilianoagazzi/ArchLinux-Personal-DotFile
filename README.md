@@ -34,13 +34,7 @@ Revisa primero la lista de archivos, los manifiestos de paquetes, las rutas abso
 
 `--with-vm-workarounds` añade los dos parches de `vm-workarounds/` al despliegue. Sin `--apply` solo muestra qué instalaría; con `--apply` pide una confirmación explícita. Sin TTY omite ambos archivos. No se activan por defecto.
 
-Orden recomendado:
-
-1. Instala las dependencias de `packages.txt`.
-2. Construye e instala el paquete local `wofi-apps-fixed-header` desde `src/wofi-apps-fixed-header/`.
-3. Ejecuta `./install.sh --dry-run` y revisa la salida.
-4. Ejecuta `./install.sh --apply --build`; agrega `--with-vm-workarounds` solo si estás en la VM.
-5. Ejecuta `theme generate` y aplica lo aprobado **antes del primer arranque de Hyprland**.
+Orden corto de reproducción: ver [`INSTALL.md`](INSTALL.md), que separa paquetes oficiales, AUR, configuración, compilación, servicios y tareas manuales.
 
 Después de desplegar, `generated-snapshot/` conserva copias de referencia de las salidas actuales, pero está fuera de `home/` y `install.sh` no las despliega. Las salidas activas se generan desde `~/.config/theme` y se aplican con `theme` (ver más abajo).
 
@@ -48,11 +42,13 @@ Después de desplegar, `generated-snapshot/` conserva copias de referencia de la
 
 ## Dependencias
 
-- `packages.txt`: dependencias de runtime y compilación de los repos oficiales, inferidas de los comandos y bibliotecas que usan los scripts y la configuración.
-- `packages-aur.txt`: no contiene paquetes AUR. El Wofi parcheado es un paquete local y su receta está en `src/wofi-apps-fixed-header/`.
-- `packages-optional.txt`: aplicaciones de uso cotidiano para instalar manualmente; no son requisitos del tema.
+- `packages-official.txt`: inventario nativo filtrado para reproducir el sistema base.
+- `packages-aur.txt`: paquetes AUR y el paquete local propio, con procedencia indicada.
+- `packages.txt`: dependencias de runtime y compilación inferidas de las fuentes y la configuración.
+- `packages-optional.txt`: VPN personales opcionales, comentadas y fuera de la instalación base.
+- `packages-desktop-apps.md`: resumen de aplicaciones gráficas nativas instaladas.
 
-Ninguna lista se instala automáticamente. `fastfetch` se usa desde el paquete oficial y no tiene wrapper local. `mpvpaper` está instalado en la máquina de origen, pero ningún script o configuración lo invoca; la rotación de wallpaper usa `awww`/`awww-daemon`.
+Las listas son inventarios; no se instalan automáticamente. `mpvpaper` está incluido por su receta AUR local; la rotación de fondos también usa `awww`.
 
 ## Temas GTK, fuentes, iconos y cursor
 
@@ -92,7 +88,7 @@ Hay que habilitar `sddm.service` para que SDDM sea el display manager al iniciar
 
 ## Paquete local `wofi-apps-fixed-header`
 
-No es un paquete AUR. `pacman -Qi wofi-apps-fixed-header` muestra `Encargado: Unknown Packager`, URL upstream de Wofi y una fecha de build local; la consulta al AUR devuelve `resultcount: 0`. La receta incluida reproduce el paquete instalado `1.5.3-10`:
+No es un paquete AUR. `pacman -Qi wofi-apps-fixed-header` muestra `Encargado: Unknown Packager`, URL upstream de Wofi y una fecha de build local; la consulta al AUR devuelve `resultcount: 0`. La receta incluida corresponde al paquete local instalado `1.5.3-19`:
 
 ```sh
 cd src/wofi-apps-fixed-header
@@ -119,17 +115,7 @@ Rutas Wofi comprobadas en los scripts:
 
 ## Workarounds de VM (opcionales)
 
-Los parches que solo necesita la máquina virtual están fuera de `home/` y no se despliegan con la instalación normal:
-
-```text
-vm-workarounds/.local/bin/steam-xwayland
-vm-workarounds/.local/bin/spotify-launcher
-```
-
-- `steam-xwayland` lanza Steam en un Xwayland privado sobre `:4` mediante `xwayland-satellite` y fuerza render por software: `XWAYLAND_NO_GLAMOR=1`, `LIBGL_ALWAYS_SOFTWARE=1` y `GALLIUM_DRIVER=llvmpipe` (líneas 84-86 del wrapper). Requiere el paquete `xwayland-satellite` y el symlink `~/.local/bin/xwayland-satellite -> /usr/bin/xwayland-satellite` que ofrece `install.sh --apply`.
-- `spotify-launcher` exporta `GSK_RENDERER=cairo` (línea 5) porque el renderizador GL de GTK4 rompe `zenity` bajo Wayland en esta VM.
-
-Ningún otro script del repositorio invoca estos wrappers por ruta; se usan manualmente o desde el flujo de la VM. Sin `--with-vm-workarounds`, `steam` y `spotify-launcher` se ejecutan desde los paquetes oficiales de `packages.txt`. El wrapper local de `fastfetch` se retiró: se usa `/usr/bin/fastfetch` del paquete.
+`vm-workarounds/` conserva ajustes específicos para una máquina virtual. Están fuera de `home/` y no se despliegan por defecto; solo se consideran al usar `--with-vm-workarounds`.
 
 ## Ajustes de la VM a revisar en el disco real
 
@@ -144,11 +130,7 @@ Ningún otro script del repositorio invoca estos wrappers por ruta; se usan manu
 | 377-390 | Regla `fix-xwayland-drags` para ventanas XWayland flotantes | Es un workaround de arrastre; conservarlo solo si el comportamiento de XWayland lo necesita. |
 | 491 | `VBoxClient --clipboard --session-type wayland` | Integración del portapapeles de VirtualBox. En el disco real, quitar o desactivar esta línea si no existe VirtualBox. |
 
-Notas de render por software:
-
-- `hyprland.lua` **no** define `WLR_NO_HARDWARE_CURSORS` ni `LIBGL_ALWAYS_SOFTWARE`; las variables de render por software están en `vm-workarounds/.local/bin/steam-xwayland` (líneas 84-86). `spotify-launcher` usa `GSK_RENDERER=cairo` (línea 5).
-- Si el cursor por hardware falla en la VM, se puede evaluar `WLR_NO_HARDWARE_CURSORS=1`, pero no está activado en este archivo.
-- Las sombras (líneas 130-135), el blur (137-142) y las animaciones (145-183) son ajustes generales, no exclusivos de la VM. Con `llvmpipe` conviene revisarlos si la sesión se siente lenta.
+Notas de VM: los workarounds de `vm-workarounds/` son opcionales. Revisa los ajustes de cursor, resolución y aceleración gráfica antes de reutilizar la configuración en hardware distinto.
 
 ## Regeneración con `theme`
 
@@ -176,7 +158,7 @@ Los reemplazos de `theme` se respaldan en `~/.local/state/theme/backups/`.
 
 El repositorio **no incluye binarios ELF**. Los ejecutables se compilan desde las fuentes incluidas o se instalan desde paquetes:
 
-- `xwayland-satellite`: instala el paquete oficial `xwayland-satellite`. `steam-xwayland` busca `~/.local/bin/xwayland-satellite`; `install.sh --apply` ofrece crear el symlink a `/usr/bin/xwayland-satellite`. Si el destino ya existe, no lo pisa.
+- `xwayland-satellite`: instala el paquete oficial. `install.sh --apply` ofrece crear `~/.local/bin/xwayland-satellite` como symlink a `/usr/bin/xwayland-satellite`; si el destino ya existe, no lo pisa.
 - `wofi-apps/wofi`: se instala con el paquete local descrito arriba. `install.sh --apply` ofrece crear `~/.local/bin/wofi-apps/wofi -> /usr/lib/wofi-apps/wofi`, sin sobrescribir archivos existentes.
 - `desktop-icons`: su fuente activa está en `src/desktop-icons/desktop-icons.c`; `src/desktop-icons/build.sh` se conserva como receta de referencia. `./install.sh --build` compila desde `src/` directamente a `~/.local/bin/desktop-icons`, sin crear artefactos dentro del repositorio.
 - `waybar-power-panel` y `waybar-user-panel`: se compilan desde `home/.config/waybar/power-panel/power-panel.c` y `home/.config/waybar/user-panel/user-panel.c` con `./install.sh --build`.
@@ -213,7 +195,7 @@ En `--apply`, después de desplegar el payload, el instalador intenta crear:
 ~/.local/bin/wofi-apps/wofi     -> /usr/lib/wofi-apps/wofi
 ```
 
-En cada caso: si el target no existe o no es ejecutable, omite el enlace; si el destino ya existe (archivo, directorio o symlink), **no lo sobrescribe**; si ya apunta al target correcto, lo reporta como `SAME`; si no existe, pregunta `[y/N]` y solo crea el enlace con confirmación. Sin TTY no crea nada. Los targets se pueden sustituir con `XWAYLAND_SATELLITE_TARGET` y `WOFI_APPS_TARGET` para pruebas. El symlink de `xwayland-satellite` también es necesario si se instala el workaround `steam-xwayland`.
+En cada caso: si el target no existe o no es ejecutable, omite el enlace; si el destino ya existe (archivo, directorio o symlink), **no lo sobrescribe**; si ya apunta al target correcto, lo reporta como `SAME`; si no existe, pregunta `[y/N]` y solo crea el enlace con confirmación. Sin TTY no crea nada. Los targets se pueden sustituir con `XWAYLAND_SATELLITE_TARGET` y `WOFI_APPS_TARGET` para pruebas. El enlace de `xwayland-satellite` se necesita solo si se usa el workaround correspondiente de VM.
 
 ## Manifiesto
 

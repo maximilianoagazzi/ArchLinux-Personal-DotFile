@@ -2,7 +2,25 @@
 [profile]
 name = "waybar-dark-original"
 
+[shell]
+accent = "#bea3d2"
+background = "#1e1e2e"
+alpha_window = 0.91
+alpha_input = 0.96
+alpha_hover = 0.62
+alpha_tooltip = 0.98
+radius_panel_px = 14
+radius_dunst_px = 12
+radius_control_px = 10
+radius_wofi_window_px = 8
+radius_apps_panel_px = 15.5
+radius_apps_input_px = 8.5
+font = "Adwaita Sans"
+font_size_apps_px = 11.7
+font_size_dunst_px = 11
+
 [ui]
+accent = "#bea3d2"
 palette = "Catppuccin Mocha"
 alpha_window = 0.91
 alpha_terminal = 0.95
@@ -11,6 +29,7 @@ alpha_border = 0.91
 alpha_border_strong = 0.91
 alpha_tooltip = 0.98
 alpha_input = 0.96
+gtk4_blur = true
 radius_panel_px = 14
 radius_dunst_px = 12
 border_width_wofi_px = 2
@@ -26,6 +45,32 @@ font_wofi = "CaskaydiaCove Nerd Font"
 font_wofi_size_px = 18
 font_dunst_size_px = 11
 
+[ui.surfaces]
+reference_background = "#211e2a"
+control_anchor = "#313244"
+input_anchor = "#45475a"
+hover_anchor = "#45475a"
+pressed_anchor = "#585b70"
+border_anchor = "#45475a"
+qt_button_anchor = "#313244"
+qt_light_anchor = "#45475a"
+qt_midlight_anchor = "#313244"
+qt_dark_anchor = "#11111b"
+qt_mid_anchor = "#181825"
+qt_shadow_anchor = "#11111b"
+qt_alt_base_anchor = "#211e2e"
+qt_svg_control_anchor = "#313244"
+qt_svg_input_anchor = "#45475a"
+qt_svg_hover_anchor = "#585b70"
+qt_svg_mantle_anchor = "#181825"
+qt_svg_crust_anchor = "#11111b"
+qt_svg_border_anchor = "#9399b2"
+qt_disabled_light_anchor = "#313244"
+kv_button_anchor = "#45475a"
+kv_light_anchor = "#585b70"
+kv_midlight_anchor = "#45475a"
+kv_mid_anchor = "#313244"
+
 [ui.colors]
 rosewater = "#f5e0dc"
 flamingo = "#f2cdcd"
@@ -40,7 +85,7 @@ teal = "#94e2d5"
 sky = "#89dceb"
 sapphire = "#74c7ec"
 blue = "#89b4fa"
-lavender = "#b4befe"
+lavender = "#bea3d2"
 text = "#cdd6f4"
 subtext1 = "#bac2de"
 subtext0 = "#a6adc8"
@@ -116,3 +161,18 @@ hover_alpha = 0.85
 active = "#585b70"
 active_alpha = 0.90
 text = "#cdd6f4"
+
+[shell.surfaces]
+reference_background = "#211e2e"
+base_anchor = "#211e2e"
+surface0_anchor = "#313244"
+surface1_anchor = "#45475a"
+surface2_anchor = "#585b70"
+mantle_anchor = "#181825"
+crust_anchor = "#11111b"
+overlay0_anchor = "#6c7086"
+overlay1_anchor = "#7f849c"
+overlay2_anchor = "#9399b2"
+waybar_tooltip_anchor = "#1e1e2e"
+waybar_focus_window_anchor = "#211e2e"
+apps_tooltip_anchor = "#1e1e2e"

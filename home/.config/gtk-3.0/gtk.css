@@ -1,0 +1,43 @@
+/* GTK 3 Adwaita named colors: tokens verified in the installed Adwaita CSS. */
+@define-color theme_bg_color #1e1e2e;
+@define-color theme_fg_color #cdd6f4;
+@define-color theme_base_color #181825;
+@define-color theme_text_color #cdd6f4;
+@define-color theme_selected_bg_color #b4befe;
+@define-color theme_selected_fg_color #1e1e2e;
+
+@define-color theme_unfocused_bg_color #181825;
+@define-color theme_unfocused_fg_color #a6adc8;
+@define-color theme_unfocused_base_color #181825;
+@define-color theme_unfocused_text_color #a6adc8;
+@define-color theme_unfocused_selected_bg_color #45475a;
+@define-color theme_unfocused_selected_fg_color #cdd6f4;
+
+@define-color insensitive_bg_color #313244;
+@define-color insensitive_fg_color #7f849c;
+@define-color insensitive_base_color #313244;
+@define-color unfocused_insensitive_color #7f849c;
+@define-color borders #45475a;
+@define-color unfocused_borders #313244;
+
+@define-color warning_color #f9e2af;
+@define-color error_color #f38ba8;
+@define-color success_color #a6e3a1;
+@define-color content_view_bg #1e1e2e;
+@define-color text_view_bg #181825;
+
+/* Adwaita GTK 3 keeps some widget states outside the named-color palette. */
+*:selected {
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
+}
+scale highlight,
+progressbar progress,
+levelbar block.filled {
+  background-color: @theme_selected_bg_color;
+}
+scale slider,
+check:checked,
+radio:checked {
+  color: @theme_selected_bg_color;
+}

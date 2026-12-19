@@ -1,10 +1,6 @@
-firefox
-steam
-spotify-launcher
-code
-dolphin
-kate
-okular
-gwenview
-mpv
-kcalc
+# Opcionales de uso personal: no forman parte del sistema base.
+# AUR
+# haguichi
+# logmein-hamachi
+# Repositorios oficiales
+# tailscale

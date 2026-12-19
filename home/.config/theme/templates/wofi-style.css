@@ -4,8 +4,8 @@
 @define-color	flamingo-rgb  {{rgbfn:ui.colors.flamingo}};
 @define-color	pink  {{ui.colors.pink}};
 @define-color	pink-rgb  {{rgbfn:ui.colors.pink}};
-@define-color	mauve  {{derived.accent.wofi_selected_text}};
-@define-color	mauve-rgb  {{rgbfn:derived.accent.wofi_selected_text}};
+@define-color	mauve  {{ui.colors.mauve}};
+@define-color	mauve-rgb  {{rgbfn:ui.colors.mauve}};
 @define-color	red  {{semantic.danger}};
 @define-color	red-rgb  {{rgbfn:semantic.danger}};
 @define-color	maroon  {{ui.colors.maroon}};
@@ -24,8 +24,8 @@
 @define-color	sapphire-rgb  {{rgbfn:ui.colors.sapphire}};
 @define-color	blue  {{ui.colors.blue}};
 @define-color	blue-rgb  {{rgbfn:ui.colors.blue}};
-@define-color	lavender  {{derived.accent.wofi_border}};
-@define-color	lavender-rgb  {{rgbfn:derived.accent.wofi_border}};
+@define-color	lavender  {{derived.shell_accent.wofi_border}};
+@define-color	lavender-rgb  {{rgbfn:derived.shell_accent.wofi_border}};
 @define-color	text  {{color.text}};
 @define-color	text-rgb  {{rgbfn:color.text}};
 @define-color	subtext1  {{color.subtext_strong}};
@@ -45,7 +45,7 @@
 @define-color	surface0  {{color.surface0}};
 @define-color	surface0-rgb  {{rgbfn:color.surface0}};
 /* Main opacity control: rgba alpha 0.91 */
-@define-color	base  rgba({{rgb:color.base}}, {{ui.alpha_window}});
+@define-color	base  rgba({{rgb:shell.background}}, {{shell.alpha_window}});
 @define-color	base-rgb  {{rgbfn:color.base}};
 @define-color	mantle  {{color.mantle}};
 @define-color	mantle-rgb  {{rgbfn:color.mantle}};
@@ -54,8 +54,8 @@
 
 /* System typography: same family and size as Wofi Apps. */
 * {
-  font-family: '{{ui.font}}', 'Noto Sans', sans-serif;
-  font-size: {{ui.font_size_apps_px}}px;
+  font-family: '{{shell.font}}', 'Noto Sans', sans-serif;
+  font-size: {{shell.font_size_apps_px}}px;
 }
 
 /* Window: transparent layer surface; #outer-box draws the rounded body. */
@@ -63,7 +63,7 @@ window {
   margin: 0;
   padding: 2px;
   border: none;
-  border-radius: {{ui.radius_apps_panel_px}}px;
+  border-radius: {{shell.radius_apps_panel_px}}px;
   background-color: transparent;
   background-image: none;
 }
@@ -73,7 +73,7 @@ window {
   margin: 0;
   padding: 13px 0 9px;
   border: 1px solid transparent;
-  border-radius: {{ui.radius_apps_panel_px}}px;
+  border-radius: {{shell.radius_apps_panel_px}}px;
   background-color: @base;
   background-image: none;
 }
@@ -96,9 +96,9 @@ window {
   outline-style: none;
   outline-width: 0;
   box-shadow: none;
-  border-radius: {{ui.radius_apps_input_px}}px;
+  border-radius: {{shell.radius_apps_input_px}}px;
   color: @text;
-  background-color: rgba({{rgb:color.surface0}}, 0.96);
+  background-color: rgba({{rgb:derived.shell_surfaces.surface0}}, 0.96);
   background-image: none;
 }
 
@@ -125,7 +125,7 @@ window {
   margin: 0;
   padding: 8px 10.5px;
   border: none;
-  border-radius: {{ui.radius_control_px}}px;
+  border-radius: {{shell.radius_control_px}}px;
   background-color: transparent;
   background-image: none;
 }
@@ -136,7 +136,7 @@ window {
 }
 
 #entry:hover {
-  background-color: rgba({{rgb:color.surface1}}, {{ui.alpha_hover}});
+  background-color: rgba({{rgb:derived.shell_surfaces.surface1}}, {{shell.alpha_hover}});
   background-image: none;
 }
 
@@ -147,7 +147,7 @@ window {
 /* Selected row: full-width neutral fill + accent-derived text. */
 #entry:selected {
   border: none;
-  background-color: rgba({{rgb:color.surface1}}, {{ui.alpha_hover}});
+  background-color: rgba({{rgb:derived.shell_surfaces.surface1}}, {{shell.alpha_hover}});
   background-image: none;
 }
 
@@ -156,7 +156,7 @@ window {
 }
 
 #entry:drop(active) {
-  background-color: rgba({{rgb:derived.accent.wofi_border}}, {{ui.alpha_window}});
+  background-color: rgba({{rgb:derived.shell_accent.wofi_border}}, {{ui.alpha_border}});
 }
 
 /* Paint the background once on the rounded body; nested widgets stay transparent. */

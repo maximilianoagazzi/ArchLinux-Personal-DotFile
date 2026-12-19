@@ -85,7 +85,7 @@ Orden del contenido:
 
 Acciones:
 
-- **Settings**: `/home/maxi/.local/bin/nwg-look-mocha` (la app Settings actual).
+- **Settings**: `/home/maxi/.local/bin/theme-editor` (editor de temas; el panel se cierra tras lanzarlo).
 - **Task Manager**: `foot -e btop`.
 - **Calendar**: calendario mensual integrado, en inglés, con navegación de mes
   y día actual resaltado. El mismo botón vuelve a Notifications.

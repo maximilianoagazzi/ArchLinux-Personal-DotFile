@@ -1,0 +1,5276 @@
+{
+  "profile.name": {
+    "type": "str",
+    "value": "unified-global-inherited",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "color.base": {
+    "type": "str",
+    "value": "#1e1e2e",
+    "kind": "directa",
+    "direct_components": [
+      "gtk",
+      "qt",
+      "system-dialogs",
+      "waybar",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "gtk",
+      "qt",
+      "system-dialogs",
+      "waybar",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "qt",
+      "system-dialogs",
+      "waybar",
+      "wofi-style"
+    ]
+  },
+  "color.mantle": {
+    "type": "str",
+    "value": "#181825",
+    "kind": "directa",
+    "direct_components": [
+      "qt",
+      "system-dialogs",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "qt",
+      "system-dialogs",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt",
+      "system-dialogs",
+      "wofi-style"
+    ]
+  },
+  "color.crust": {
+    "type": "str",
+    "value": "#11111b",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland",
+      "system-dialogs",
+      "user-panel",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "hyprland",
+      "system-dialogs",
+      "user-panel",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland",
+      "system-dialogs",
+      "user-panel",
+      "wofi-style"
+    ]
+  },
+  "color.surface0": {
+    "type": "str",
+    "value": "#313244",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "hyprland",
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "btop",
+      "hyprland",
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "hyprland",
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "wofi-style"
+    ]
+  },
+  "color.surface1": {
+    "type": "str",
+    "value": "#45475a",
+    "kind": "directa",
+    "direct_components": [
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "wofi-apps",
+      "wofi-style"
+    ]
+  },
+  "color.surface2": {
+    "type": "str",
+    "value": "#585b70",
+    "kind": "directa",
+    "direct_components": [
+      "qt",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "power_panel",
+      "qt",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel",
+      "qt",
+      "wofi-style"
+    ]
+  },
+  "color.text": {
+    "type": "str",
+    "value": "#cdd6f4",
+    "kind": "directa",
+    "direct_components": [
+      "desktop-icons",
+      "dunst",
+      "gtk",
+      "hyprland",
+      "power_panel",
+      "user-panel",
+      "waybar",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "desktop-icons",
+      "dunst",
+      "gtk",
+      "hyprland",
+      "power_panel",
+      "user-panel",
+      "waybar",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons",
+      "dunst",
+      "gtk",
+      "hyprland",
+      "power_panel",
+      "user-panel",
+      "waybar",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ]
+  },
+  "color.subtext": {
+    "type": "str",
+    "value": "#a6adc8",
+    "kind": "directa",
+    "direct_components": [
+      "dunst",
+      "gtk",
+      "qt",
+      "user-panel",
+      "waybar",
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "dunst",
+      "gtk",
+      "qt",
+      "user-panel",
+      "waybar",
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "dunst",
+      "gtk",
+      "qt",
+      "user-panel",
+      "waybar",
+      "wofi-apps",
+      "wofi-style"
+    ]
+  },
+  "color.subtext_strong": {
+    "type": "str",
+    "value": "#bac2de",
+    "kind": "directa",
+    "direct_components": [
+      "qt",
+      "waybar",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "qt",
+      "waybar",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt",
+      "waybar",
+      "wofi-style"
+    ]
+  },
+  "color.muted": {
+    "type": "str",
+    "value": "#7f849c",
+    "kind": "directa",
+    "direct_components": [
+      "gtk",
+      "qt",
+      "system-dialogs",
+      "waybar",
+      "wofi-context-menu",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "gtk",
+      "qt",
+      "system-dialogs",
+      "waybar",
+      "wofi-context-menu",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "qt",
+      "system-dialogs",
+      "waybar",
+      "wofi-context-menu",
+      "wofi-style"
+    ]
+  },
+  "color.overlay0": {
+    "type": "str",
+    "value": "#6c7086",
+    "kind": "directa",
+    "direct_components": [
+      "qt",
+      "waybar",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "qt",
+      "waybar",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt",
+      "waybar",
+      "wofi-style"
+    ]
+  },
+  "color.overlay2": {
+    "type": "str",
+    "value": "#9399b2",
+    "kind": "directa",
+    "direct_components": [
+      "waybar",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "waybar",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar",
+      "wofi-style"
+    ]
+  },
+  "color.accent": {
+    "type": "str",
+    "value": "#b4befe",
+    "kind": "directa",
+    "direct_components": [
+      "btop"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot"
+    ]
+  },
+  "color.accent_hover_anchor": {
+    "type": "str",
+    "value": "#313244",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "gtk",
+      "waybar",
+      "wofi-context-menu"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "waybar",
+      "wofi-context-menu"
+    ]
+  },
+  "color.accent_selected_anchor": {
+    "type": "str",
+    "value": "#45475a",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "desktop-icons",
+      "gtk",
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons",
+      "gtk",
+      "qt"
+    ]
+  },
+  "color.background_base_anchor": {
+    "type": "str",
+    "value": "#211e2e",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "system-dialogs"
+    ]
+  },
+  "color.background_mantle_anchor": {
+    "type": "str",
+    "value": "#181825",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "color.background_crust_anchor": {
+    "type": "str",
+    "value": "#11111b",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "color.background_surface0_anchor": {
+    "type": "str",
+    "value": "#313244",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "color.background_surface1_anchor": {
+    "type": "str",
+    "value": "#45475a",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "color.background_surface2_anchor": {
+    "type": "str",
+    "value": "#585b70",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "color.background_dialog_anchor": {
+    "type": "str",
+    "value": "#211e2a",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "color.background_dialog_surface_anchor": {
+    "type": "str",
+    "value": "#292a30",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "color.dialog_background": {
+    "type": "str",
+    "value": "#211e2a",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "color.dialog_text": {
+    "type": "str",
+    "value": "#e4e5e8",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "color.dialog_surface": {
+    "type": "str",
+    "value": "#292a30",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "color.dialog_accent_anchor": {
+    "type": "str",
+    "value": "#bea3d2",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "system-dialogs"
+    ]
+  },
+  "color.dialog_border_anchor": {
+    "type": "str",
+    "value": "#34353b",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "system-dialogs"
+    ]
+  },
+  "color.dialog_hover_anchor": {
+    "type": "str",
+    "value": "#34353b",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "semantic.danger": {
+    "type": "str",
+    "value": "#f38ba8",
+    "kind": "directa",
+    "direct_components": [
+      "dunst",
+      "gtk",
+      "hyprland",
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "waybar",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "dunst",
+      "gtk",
+      "hyprland",
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "waybar",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "dunst",
+      "gtk",
+      "hyprland",
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "waybar",
+      "wofi-style"
+    ]
+  },
+  "semantic.warning": {
+    "type": "str",
+    "value": "#f9e2af",
+    "kind": "directa",
+    "direct_components": [
+      "gtk",
+      "qt",
+      "system-dialogs",
+      "waybar",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "gtk",
+      "qt",
+      "system-dialogs",
+      "waybar",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "qt",
+      "system-dialogs",
+      "waybar",
+      "wofi-style"
+    ]
+  },
+  "semantic.success": {
+    "type": "str",
+    "value": "#a6e3a1",
+    "kind": "directa",
+    "direct_components": [
+      "gtk",
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "waybar",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "gtk",
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "waybar",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "waybar",
+      "wofi-style"
+    ]
+  },
+  "semantic.dunst_critical": {
+    "type": "str",
+    "value": "#ff6666",
+    "kind": "directa",
+    "direct_components": [
+      "dunst"
+    ],
+    "render_changed_components": [
+      "dunst"
+    ],
+    "conditional_components": [],
+    "components": [
+      "dunst"
+    ]
+  },
+  "semantic.critical_text": {
+    "type": "str",
+    "value": "#f5e0dc",
+    "kind": "directa",
+    "direct_components": [
+      "dunst"
+    ],
+    "render_changed_components": [
+      "dunst"
+    ],
+    "conditional_components": [],
+    "components": [
+      "dunst"
+    ]
+  },
+  "shell.accent": {
+    "type": "str",
+    "value": "#b4befe",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "desktop-icons",
+      "dunst",
+      "hyprland",
+      "power_panel",
+      "user-panel",
+      "waybar",
+      "wlogout",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons",
+      "dunst",
+      "hyprland",
+      "power_panel",
+      "user-panel",
+      "waybar",
+      "wlogout",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ]
+  },
+  "shell.background": {
+    "type": "str",
+    "value": "#211e2e",
+    "kind": "directa",
+    "direct_components": [
+      "dunst",
+      "power_panel",
+      "user-panel",
+      "waybar",
+      "wlogout",
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "desktop-icons",
+      "dunst",
+      "power_panel",
+      "user-panel",
+      "waybar",
+      "wlogout",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons",
+      "dunst",
+      "power_panel",
+      "user-panel",
+      "waybar",
+      "wlogout",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ]
+  },
+  "shell.alpha_window": {
+    "type": "float",
+    "value": 0.9,
+    "kind": "directa",
+    "direct_components": [
+      "desktop-icons",
+      "dunst",
+      "power_panel",
+      "user-panel",
+      "waybar",
+      "wlogout",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "desktop-icons",
+      "dunst",
+      "power_panel",
+      "user-panel",
+      "waybar",
+      "wlogout",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons",
+      "dunst",
+      "power_panel",
+      "user-panel",
+      "waybar",
+      "wlogout",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ]
+  },
+  "shell.alpha_input": {
+    "type": "float",
+    "value": 0.8,
+    "kind": "directa",
+    "direct_components": [
+      "wofi-apps"
+    ],
+    "render_changed_components": [
+      "wofi-apps"
+    ],
+    "conditional_components": [],
+    "components": [
+      "wofi-apps"
+    ]
+  },
+  "shell.alpha_hover": {
+    "type": "float",
+    "value": 0.8,
+    "kind": "directa",
+    "direct_components": [
+      "power_panel",
+      "user-panel",
+      "wlogout",
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "power_panel",
+      "user-panel",
+      "wlogout",
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel",
+      "user-panel",
+      "wlogout",
+      "wofi-apps",
+      "wofi-style"
+    ]
+  },
+  "shell.alpha_tooltip": {
+    "type": "float",
+    "value": 0.98,
+    "kind": "directa",
+    "direct_components": [
+      "user-panel",
+      "waybar",
+      "wofi-apps"
+    ],
+    "render_changed_components": [
+      "user-panel",
+      "waybar",
+      "wofi-apps"
+    ],
+    "conditional_components": [],
+    "components": [
+      "user-panel",
+      "waybar",
+      "wofi-apps"
+    ]
+  },
+  "shell.radius_panel_px": {
+    "type": "int",
+    "value": 14,
+    "kind": "directa",
+    "direct_components": [
+      "power_panel",
+      "waybar",
+      "wlogout"
+    ],
+    "render_changed_components": [
+      "power_panel",
+      "waybar",
+      "wlogout"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel",
+      "waybar",
+      "wlogout"
+    ]
+  },
+  "shell.radius_dunst_px": {
+    "type": "int",
+    "value": 12,
+    "kind": "directa",
+    "direct_components": [
+      "desktop-icons",
+      "dunst"
+    ],
+    "render_changed_components": [
+      "desktop-icons",
+      "dunst"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons",
+      "dunst"
+    ]
+  },
+  "shell.radius_control_px": {
+    "type": "int",
+    "value": 10,
+    "kind": "directa",
+    "direct_components": [
+      "desktop-icons",
+      "power_panel",
+      "waybar",
+      "wlogout",
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "desktop-icons",
+      "power_panel",
+      "waybar",
+      "wlogout",
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons",
+      "power_panel",
+      "waybar",
+      "wlogout",
+      "wofi-apps",
+      "wofi-style"
+    ]
+  },
+  "shell.radius_wofi_window_px": {
+    "type": "int",
+    "value": 8,
+    "kind": "directa",
+    "direct_components": [
+      "desktop-icons"
+    ],
+    "render_changed_components": [
+      "desktop-icons"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons"
+    ]
+  },
+  "shell.radius_apps_panel_px": {
+    "type": "float",
+    "value": 15.5,
+    "kind": "directa",
+    "direct_components": [
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "wofi-apps",
+      "wofi-style"
+    ]
+  },
+  "shell.radius_apps_input_px": {
+    "type": "float",
+    "value": 8.5,
+    "kind": "directa",
+    "direct_components": [
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "wofi-apps",
+      "wofi-style"
+    ]
+  },
+  "shell.font": {
+    "type": "str",
+    "value": "Adwaita Sans",
+    "kind": "directa",
+    "direct_components": [
+      "desktop-icons",
+      "dunst",
+      "power_panel",
+      "waybar",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "desktop-icons",
+      "dunst",
+      "power_panel",
+      "waybar",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons",
+      "dunst",
+      "power_panel",
+      "waybar",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ]
+  },
+  "shell.font_size_apps_px": {
+    "type": "float",
+    "value": 11.7,
+    "kind": "directa",
+    "direct_components": [
+      "desktop-icons",
+      "waybar",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "desktop-icons",
+      "waybar",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons",
+      "waybar",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ]
+  },
+  "shell.font_size_dunst_px": {
+    "type": "int",
+    "value": 11,
+    "kind": "directa",
+    "direct_components": [
+      "dunst"
+    ],
+    "render_changed_components": [
+      "dunst"
+    ],
+    "conditional_components": [],
+    "components": [
+      "dunst"
+    ]
+  },
+  "shell.surfaces.reference_background": {
+    "type": "str",
+    "value": "#211e2e",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "desktop-icons",
+      "dunst",
+      "power_panel",
+      "user-panel",
+      "waybar",
+      "wlogout",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons",
+      "dunst",
+      "power_panel",
+      "user-panel",
+      "waybar",
+      "wlogout",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ]
+  },
+  "shell.surfaces.base_anchor": {
+    "type": "str",
+    "value": "#211e2e",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "desktop-icons",
+      "power_panel",
+      "wofi-context-menu"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons",
+      "power_panel",
+      "wofi-context-menu"
+    ]
+  },
+  "shell.surfaces.surface0_anchor": {
+    "type": "str",
+    "value": "#313244",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "desktop-icons",
+      "user-panel",
+      "waybar",
+      "wlogout",
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons",
+      "user-panel",
+      "waybar",
+      "wlogout",
+      "wofi-apps",
+      "wofi-style"
+    ]
+  },
+  "shell.surfaces.surface1_anchor": {
+    "type": "str",
+    "value": "#45475a",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "dunst",
+      "power_panel",
+      "user-panel",
+      "waybar",
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "dunst",
+      "power_panel",
+      "user-panel",
+      "waybar",
+      "wofi-apps",
+      "wofi-style"
+    ]
+  },
+  "shell.surfaces.surface2_anchor": {
+    "type": "str",
+    "value": "#585b70",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "waybar"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar"
+    ]
+  },
+  "shell.surfaces.mantle_anchor": {
+    "type": "str",
+    "value": "#181825",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "dunst",
+      "waybar"
+    ],
+    "conditional_components": [],
+    "components": [
+      "dunst",
+      "waybar"
+    ]
+  },
+  "shell.surfaces.crust_anchor": {
+    "type": "str",
+    "value": "#11111b",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "user-panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "user-panel"
+    ]
+  },
+  "shell.surfaces.overlay0_anchor": {
+    "type": "str",
+    "value": "#6c7086",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "shell.surfaces.overlay1_anchor": {
+    "type": "str",
+    "value": "#7f849c",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "shell.surfaces.overlay2_anchor": {
+    "type": "str",
+    "value": "#9399b2",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "user-panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "user-panel"
+    ]
+  },
+  "shell.surfaces.waybar_tooltip_anchor": {
+    "type": "str",
+    "value": "#1e1e2e",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "waybar"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar"
+    ]
+  },
+  "shell.surfaces.waybar_focus_window_anchor": {
+    "type": "str",
+    "value": "#211e2e",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "waybar"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar"
+    ]
+  },
+  "shell.surfaces.apps_tooltip_anchor": {
+    "type": "str",
+    "value": "#1e1e2e",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "wofi-apps"
+    ],
+    "conditional_components": [],
+    "components": [
+      "wofi-apps"
+    ]
+  },
+  "derived.tint_backgrounds": {
+    "type": "bool",
+    "value": false,
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "btop",
+      "foot",
+      "gtk",
+      "hyprland",
+      "power_panel",
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "waybar",
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot",
+      "gtk",
+      "hyprland",
+      "power_panel",
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "waybar",
+      "wofi-apps",
+      "wofi-style"
+    ]
+  },
+  "derived.tint_strength": {
+    "type": "float",
+    "value": 0.08,
+    "kind": "derivada/condicional",
+    "direct_components": [
+      "btop",
+      "desktop-icons",
+      "dunst",
+      "foot",
+      "hyprland",
+      "power_panel",
+      "system-dialogs",
+      "user-panel",
+      "waybar",
+      "wlogout",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ],
+    "render_changed_components": [],
+    "conditional_components": [
+      "btop",
+      "foot",
+      "gtk",
+      "hyprland",
+      "power_panel",
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "waybar",
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "components": [
+      "btop",
+      "desktop-icons",
+      "dunst",
+      "foot",
+      "gtk",
+      "hyprland",
+      "power_panel",
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "waybar",
+      "wlogout",
+      "wofi-apps",
+      "wofi-context-menu",
+      "wofi-style"
+    ]
+  },
+  "ui.accent": {
+    "type": "str",
+    "value": "#b4befe",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ]
+  },
+  "ui.palette": {
+    "type": "str",
+    "value": "Catppuccin Mocha",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "ui.alpha_window": {
+    "type": "float",
+    "value": 0.9,
+    "kind": "directa",
+    "direct_components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "gtk",
+      "hyprland",
+      "qt",
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "hyprland",
+      "qt",
+      "system-dialogs"
+    ]
+  },
+  "ui.alpha_terminal": {
+    "type": "float",
+    "value": 0.9,
+    "kind": "directa",
+    "direct_components": [
+      "foot"
+    ],
+    "render_changed_components": [
+      "foot",
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "foot",
+      "hyprland"
+    ]
+  },
+  "ui.alpha_hover": {
+    "type": "float",
+    "value": 0.8,
+    "kind": "directa",
+    "direct_components": [
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "system-dialogs"
+    ]
+  },
+  "ui.alpha_border": {
+    "type": "float",
+    "value": 0.9,
+    "kind": "directa",
+    "direct_components": [
+      "desktop-icons",
+      "dunst",
+      "power_panel",
+      "waybar",
+      "wlogout",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "desktop-icons",
+      "dunst",
+      "power_panel",
+      "waybar",
+      "wlogout",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons",
+      "dunst",
+      "power_panel",
+      "waybar",
+      "wlogout",
+      "wofi-style"
+    ]
+  },
+  "ui.alpha_border_strong": {
+    "type": "float",
+    "value": 0.9,
+    "kind": "directa",
+    "direct_components": [
+      "dunst"
+    ],
+    "render_changed_components": [
+      "dunst"
+    ],
+    "conditional_components": [],
+    "components": [
+      "dunst"
+    ]
+  },
+  "ui.alpha_tooltip": {
+    "type": "float",
+    "value": 0.98,
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "ui.alpha_input": {
+    "type": "float",
+    "value": 0.8,
+    "kind": "directa",
+    "direct_components": [
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "system-dialogs"
+    ]
+  },
+  "ui.app_text": {
+    "type": "str",
+    "value": "#ffffff",
+    "kind": "directa",
+    "direct_components": [
+      "gtk",
+      "qt",
+      "system-dialogs",
+      "wlogout"
+    ],
+    "render_changed_components": [
+      "gtk",
+      "qt",
+      "system-dialogs",
+      "wlogout"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "qt",
+      "system-dialogs",
+      "wlogout"
+    ]
+  },
+  "ui.app_background": {
+    "type": "str",
+    "value": "#211e2a",
+    "kind": "directa",
+    "direct_components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "gtk",
+      "hyprland",
+      "qt",
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "hyprland",
+      "qt",
+      "system-dialogs"
+    ]
+  },
+  "ui.gtk4_blur": {
+    "type": "bool",
+    "value": true,
+    "kind": "directa",
+    "direct_components": [
+      "gtk"
+    ],
+    "render_changed_components": [
+      "gtk"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk"
+    ]
+  },
+  "ui.control_bg": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "qt",
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ]
+  },
+  "ui.muted_text": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ]
+  },
+  "ui.selection": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ]
+  },
+  "ui.selection_text": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ]
+  },
+  "ui.hover": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "qt",
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ]
+  },
+  "ui.border": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "qt",
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "qt",
+      "system-dialogs"
+    ]
+  },
+  "ui.radius_panel_px": {
+    "type": "int",
+    "value": 14,
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "ui.radius_dunst_px": {
+    "type": "int",
+    "value": 12,
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "ui.border_width_wofi_px": {
+    "type": "int",
+    "value": 2,
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "ui.radius_control_px": {
+    "type": "int",
+    "value": 10,
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "ui.radius_wofi_window_px": {
+    "type": "int",
+    "value": 8,
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "ui.radius_apps_panel_px": {
+    "type": "float",
+    "value": 15.5,
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "ui.radius_apps_input_px": {
+    "type": "float",
+    "value": 8.5,
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "ui.border_width_px": {
+    "type": "int",
+    "value": 1,
+    "kind": "directa",
+    "direct_components": [
+      "desktop-icons",
+      "system-dialogs",
+      "waybar",
+      "wlogout",
+      "wofi-apps"
+    ],
+    "render_changed_components": [
+      "desktop-icons",
+      "system-dialogs",
+      "waybar",
+      "wlogout",
+      "wofi-apps"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons",
+      "system-dialogs",
+      "waybar",
+      "wlogout",
+      "wofi-apps"
+    ]
+  },
+  "ui.font": {
+    "type": "str",
+    "value": "Adwaita Sans",
+    "kind": "directa",
+    "direct_components": [
+      "gtk",
+      "qt"
+    ],
+    "render_changed_components": [
+      "gtk",
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "qt"
+    ]
+  },
+  "ui.font_size_base_px": {
+    "type": "int",
+    "value": 13,
+    "kind": "directa",
+    "direct_components": [
+      "qt"
+    ],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.font_size_apps_px": {
+    "type": "float",
+    "value": 11.7,
+    "kind": "directa",
+    "direct_components": [
+      "gtk"
+    ],
+    "render_changed_components": [
+      "gtk"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk"
+    ]
+  },
+  "ui.font_wofi": {
+    "type": "str",
+    "value": "CaskaydiaCove Nerd Font",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "ui.font_wofi_size_px": {
+    "type": "int",
+    "value": 18,
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "ui.font_dunst_size_px": {
+    "type": "int",
+    "value": 11,
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "ui.surfaces.reference_background": {
+    "type": "str",
+    "value": "#211e2a",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "gtk",
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "qt"
+    ]
+  },
+  "ui.surfaces.control_anchor": {
+    "type": "str",
+    "value": "#313244",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "gtk"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk"
+    ]
+  },
+  "ui.surfaces.input_anchor": {
+    "type": "str",
+    "value": "#45475a",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "gtk"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk"
+    ]
+  },
+  "ui.surfaces.hover_anchor": {
+    "type": "str",
+    "value": "#45475a",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "gtk"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk"
+    ]
+  },
+  "ui.surfaces.pressed_anchor": {
+    "type": "str",
+    "value": "#585b70",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "gtk"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk"
+    ]
+  },
+  "ui.surfaces.border_anchor": {
+    "type": "str",
+    "value": "#45475a",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "gtk"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk"
+    ]
+  },
+  "ui.surfaces.qt_button_anchor": {
+    "type": "str",
+    "value": "#313244",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.surfaces.qt_light_anchor": {
+    "type": "str",
+    "value": "#45475a",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.surfaces.qt_midlight_anchor": {
+    "type": "str",
+    "value": "#313244",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.surfaces.qt_dark_anchor": {
+    "type": "str",
+    "value": "#11111b",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.surfaces.qt_mid_anchor": {
+    "type": "str",
+    "value": "#181825",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.surfaces.qt_shadow_anchor": {
+    "type": "str",
+    "value": "#11111b",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.surfaces.qt_alt_base_anchor": {
+    "type": "str",
+    "value": "#211e2e",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.surfaces.qt_svg_control_anchor": {
+    "type": "str",
+    "value": "#313244",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.surfaces.qt_svg_input_anchor": {
+    "type": "str",
+    "value": "#45475a",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.surfaces.qt_svg_hover_anchor": {
+    "type": "str",
+    "value": "#585b70",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.surfaces.qt_svg_mantle_anchor": {
+    "type": "str",
+    "value": "#181825",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.surfaces.qt_svg_crust_anchor": {
+    "type": "str",
+    "value": "#11111b",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.surfaces.qt_svg_border_anchor": {
+    "type": "str",
+    "value": "#9399b2",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.surfaces.qt_disabled_light_anchor": {
+    "type": "str",
+    "value": "#313244",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.surfaces.kv_button_anchor": {
+    "type": "str",
+    "value": "#45475a",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.surfaces.kv_light_anchor": {
+    "type": "str",
+    "value": "#585b70",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.surfaces.kv_midlight_anchor": {
+    "type": "str",
+    "value": "#45475a",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.surfaces.kv_mid_anchor": {
+    "type": "str",
+    "value": "#313244",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "ui.colors.rosewater": {
+    "type": "str",
+    "value": "#f5e0dc",
+    "kind": "directa",
+    "direct_components": [
+      "waybar",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "waybar",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar",
+      "wofi-style"
+    ]
+  },
+  "ui.colors.flamingo": {
+    "type": "str",
+    "value": "#f2cdcd",
+    "kind": "directa",
+    "direct_components": [
+      "waybar",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "waybar",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar",
+      "wofi-style"
+    ]
+  },
+  "ui.colors.pink": {
+    "type": "str",
+    "value": "#f5c2e7",
+    "kind": "directa",
+    "direct_components": [
+      "waybar",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "waybar",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar",
+      "wofi-style"
+    ]
+  },
+  "ui.colors.mauve": {
+    "type": "str",
+    "value": "#cba6f7",
+    "kind": "directa",
+    "direct_components": [
+      "qt",
+      "system-dialogs",
+      "waybar",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "qt",
+      "system-dialogs",
+      "waybar",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt",
+      "system-dialogs",
+      "waybar",
+      "wofi-style"
+    ]
+  },
+  "ui.colors.maroon": {
+    "type": "str",
+    "value": "#eba0ac",
+    "kind": "directa",
+    "direct_components": [
+      "waybar",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "waybar",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar",
+      "wofi-style"
+    ]
+  },
+  "ui.colors.peach": {
+    "type": "str",
+    "value": "#fab387",
+    "kind": "directa",
+    "direct_components": [
+      "user-panel",
+      "waybar",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "user-panel",
+      "waybar",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "user-panel",
+      "waybar",
+      "wofi-style"
+    ]
+  },
+  "ui.colors.teal": {
+    "type": "str",
+    "value": "#94e2d5",
+    "kind": "directa",
+    "direct_components": [
+      "waybar",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "waybar",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar",
+      "wofi-style"
+    ]
+  },
+  "ui.colors.sky": {
+    "type": "str",
+    "value": "#89dceb",
+    "kind": "directa",
+    "direct_components": [
+      "qt",
+      "waybar",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "qt",
+      "waybar",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt",
+      "waybar",
+      "wofi-style"
+    ]
+  },
+  "ui.colors.sapphire": {
+    "type": "str",
+    "value": "#74c7ec",
+    "kind": "directa",
+    "direct_components": [
+      "user-panel",
+      "waybar",
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "user-panel",
+      "waybar",
+      "wofi-apps",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "user-panel",
+      "waybar",
+      "wofi-apps",
+      "wofi-style"
+    ]
+  },
+  "ui.colors.blue": {
+    "type": "str",
+    "value": "#89b4fa",
+    "kind": "directa",
+    "direct_components": [
+      "desktop-icons",
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "waybar",
+      "wofi-style"
+    ],
+    "render_changed_components": [
+      "desktop-icons",
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "waybar",
+      "wofi-style"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons",
+      "qt",
+      "system-dialogs",
+      "user-panel",
+      "waybar",
+      "wofi-style"
+    ]
+  },
+  "qt.style": {
+    "type": "str",
+    "value": "kvantum",
+    "kind": "directa",
+    "direct_components": [
+      "qt"
+    ],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "qt.icon_theme": {
+    "type": "str",
+    "value": "breeze",
+    "kind": "directa",
+    "direct_components": [
+      "qt"
+    ],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "qt.standard_dialogs": {
+    "type": "str",
+    "value": "default",
+    "kind": "directa",
+    "direct_components": [
+      "qt"
+    ],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "qt.fixed_font": {
+    "type": "str",
+    "value": "monospace",
+    "kind": "directa",
+    "direct_components": [
+      "qt"
+    ],
+    "render_changed_components": [
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "qt"
+    ]
+  },
+  "terminal.palette": {
+    "type": "str",
+    "value": "Mocha Purple Neutral",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "terminal.background": {
+    "type": "str",
+    "value": "#211e2a",
+    "kind": "directa",
+    "direct_components": [
+      "foot"
+    ],
+    "render_changed_components": [
+      "foot",
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "foot",
+      "hyprland"
+    ]
+  },
+  "terminal.foreground": {
+    "type": "str",
+    "value": "#ffffff",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot"
+    ]
+  },
+  "terminal.cursor": {
+    "type": "str",
+    "value": "#bea3d2",
+    "kind": "directa",
+    "direct_components": [
+      "foot"
+    ],
+    "render_changed_components": [
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "foot"
+    ]
+  },
+  "terminal.selection": {
+    "type": "str",
+    "value": "#493953",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot",
+      "qt"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot",
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot",
+      "qt"
+    ]
+  },
+  "terminal.selection_text": {
+    "type": "str",
+    "value": "#ffffff",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot",
+      "qt"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot",
+      "qt"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot",
+      "qt"
+    ]
+  },
+  "terminal.ansi_follow_accent": {
+    "type": "bool",
+    "value": false,
+    "kind": "derivada/condicional",
+    "direct_components": [
+      "foot"
+    ],
+    "render_changed_components": [],
+    "conditional_components": [
+      "foot"
+    ],
+    "components": [
+      "foot"
+    ]
+  },
+  "terminal.font": {
+    "type": "str",
+    "value": "monospace:size=8",
+    "kind": "directa",
+    "direct_components": [
+      "foot"
+    ],
+    "render_changed_components": [
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "foot"
+    ]
+  },
+  "terminal.pad": {
+    "type": "str",
+    "value": "0x0 center-when-maximized-and-fullscreen",
+    "kind": "directa",
+    "direct_components": [
+      "foot"
+    ],
+    "render_changed_components": [
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "foot"
+    ]
+  },
+  "terminal.blur": {
+    "type": "bool",
+    "value": true,
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "foot"
+    ]
+  },
+  "terminal.ansi_regular0": {
+    "type": "str",
+    "value": "#242424",
+    "kind": "directa",
+    "direct_components": [
+      "foot"
+    ],
+    "render_changed_components": [
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "foot"
+    ]
+  },
+  "terminal.ansi_regular1": {
+    "type": "str",
+    "value": "#f62b5a",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot"
+    ]
+  },
+  "terminal.ansi_regular2": {
+    "type": "str",
+    "value": "#47b413",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot"
+    ]
+  },
+  "terminal.ansi_regular3": {
+    "type": "str",
+    "value": "#e3c401",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot"
+    ]
+  },
+  "terminal.ansi_regular4": {
+    "type": "str",
+    "value": "#24acd4",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot"
+    ]
+  },
+  "terminal.ansi_regular5": {
+    "type": "str",
+    "value": "#b18cc8",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot"
+    ]
+  },
+  "terminal.ansi_regular6": {
+    "type": "str",
+    "value": "#13c299",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot"
+    ]
+  },
+  "terminal.ansi_regular7": {
+    "type": "str",
+    "value": "#e6e6e6",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot"
+    ]
+  },
+  "terminal.ansi_bright0": {
+    "type": "str",
+    "value": "#616161",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot"
+    ]
+  },
+  "terminal.ansi_bright1": {
+    "type": "str",
+    "value": "#ff4d51",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot"
+    ]
+  },
+  "terminal.ansi_bright2": {
+    "type": "str",
+    "value": "#35d450",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot"
+    ]
+  },
+  "terminal.ansi_bright3": {
+    "type": "str",
+    "value": "#e9e836",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot"
+    ]
+  },
+  "terminal.ansi_bright4": {
+    "type": "str",
+    "value": "#5dc5f8",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot"
+    ]
+  },
+  "terminal.ansi_bright5": {
+    "type": "str",
+    "value": "#cba9df",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot"
+    ]
+  },
+  "terminal.ansi_bright6": {
+    "type": "str",
+    "value": "#24dfc4",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot"
+    ]
+  },
+  "terminal.ansi_bright7": {
+    "type": "str",
+    "value": "#ffffff",
+    "kind": "directa",
+    "direct_components": [
+      "btop",
+      "foot"
+    ],
+    "render_changed_components": [
+      "btop",
+      "foot"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop",
+      "foot"
+    ]
+  },
+  "btop.background": {
+    "type": "str",
+    "value": "",
+    "kind": "directa",
+    "direct_components": [
+      "btop"
+    ],
+    "render_changed_components": [
+      "btop"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop"
+    ]
+  },
+  "window_border.active_start": {
+    "type": "str",
+    "value": "#7fd6ff",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "window_border.active_end": {
+    "type": "str",
+    "value": "#a9b8ff",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "window_border.inactive": {
+    "type": "str",
+    "value": "#45506c",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "window_border.active_alpha": {
+    "type": "str",
+    "value": "ee",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "window_border.inactive_alpha": {
+    "type": "str",
+    "value": "aa",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "blur.blur_enabled": {
+    "type": "bool",
+    "value": true,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "foot",
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "foot",
+      "hyprland"
+    ]
+  },
+  "blur.blur_size": {
+    "type": "int",
+    "value": 3,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "blur.blur_passes": {
+    "type": "int",
+    "value": 1,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_background": {
+    "type": "str",
+    "value": "@app_background",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_alpha": {
+    "type": "float",
+    "value": 1.0,
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_alpha_source": {
+    "type": "str",
+    "value": "window",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_blur": {
+    "type": "bool",
+    "value": true,
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.border_size": {
+    "type": "int",
+    "value": 2,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.border_angle": {
+    "type": "int",
+    "value": 45,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.rounding": {
+    "type": "int",
+    "value": 10,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.rounding_power": {
+    "type": "int",
+    "value": 2,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_height": {
+    "type": "int",
+    "value": 20,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_part_of_window": {
+    "type": "bool",
+    "value": true,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_precedence_over_border": {
+    "type": "bool",
+    "value": true,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_title_enabled": {
+    "type": "bool",
+    "value": false,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_text_size": {
+    "type": "int",
+    "value": 10,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_text_font": {
+    "type": "str",
+    "value": "Sans",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_buttons_alignment": {
+    "type": "str",
+    "value": "right",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_padding": {
+    "type": "int",
+    "value": 6,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_button_padding": {
+    "type": "int",
+    "value": 7,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.button_size": {
+    "type": "int",
+    "value": 14,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.window_opacity.transparency-dolphin": {
+    "type": "float",
+    "value": 1.0,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.window_opacity.transparency-kde-kcalc": {
+    "type": "float",
+    "value": 1.0,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.window_opacity.transparency-kde-kclock": {
+    "type": "float",
+    "value": 1.0,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.window_opacity.transparency-kde-kolourpaint": {
+    "type": "float",
+    "value": 1.0,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.window_opacity.transparency-kde-kweather": {
+    "type": "float",
+    "value": 1.0,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.window_opacity.transparency-kde-kate": {
+    "type": "float",
+    "value": 1.0,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.window_opacity.transparency-kde-okular": {
+    "type": "float",
+    "value": 1.0,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.window_opacity.transparency-kde-gwenview": {
+    "type": "float",
+    "value": 1.0,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.window_opacity.transparency-kde-ark": {
+    "type": "float",
+    "value": 1.0,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.window_opacity.transparency-kde-spectacle": {
+    "type": "float",
+    "value": 1.0,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.window_opacity.transparency-nwg-look": {
+    "type": "float",
+    "value": 1.0,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.window_opacity.transparency-nm-connection-editor": {
+    "type": "float",
+    "value": 1.0,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.window_opacity.transparency-firefox": {
+    "type": "float",
+    "value": 1.0,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.window_opacity.transparency-polkit-agent": {
+    "type": "float",
+    "value": 0.9,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.enabled": {
+    "type": "bool",
+    "value": true,
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.dolphin.class": {
+    "type": "str",
+    "value": "^org\\.kde\\.dolphin$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.dolphin.bar_background": {
+    "type": "str",
+    "value": "@app_background",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.dolphin.alpha_source": {
+    "type": "str",
+    "value": "window",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kcalc.class": {
+    "type": "str",
+    "value": "^org\\.kde\\.kcalc$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kcalc.bar_background": {
+    "type": "str",
+    "value": "@app_background",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kcalc.alpha_source": {
+    "type": "str",
+    "value": "window",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kclock.class": {
+    "type": "str",
+    "value": "^org\\.kde\\.kclock$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kclock.bar_background": {
+    "type": "str",
+    "value": "@app_background",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kclock.alpha_source": {
+    "type": "str",
+    "value": "window",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kolourpaint.class": {
+    "type": "str",
+    "value": "^org\\.kde\\.kolourpaint$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kolourpaint.bar_background": {
+    "type": "str",
+    "value": "@app_background",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kolourpaint.alpha_source": {
+    "type": "str",
+    "value": "window",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kweather.class": {
+    "type": "str",
+    "value": "^org\\.kde\\.kweather$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kweather.bar_background": {
+    "type": "str",
+    "value": "@app_background",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kweather.alpha_source": {
+    "type": "str",
+    "value": "window",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kate.class": {
+    "type": "str",
+    "value": "^org\\.kde\\.kate$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kate.bar_background": {
+    "type": "str",
+    "value": "@app_background",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kate.alpha_source": {
+    "type": "str",
+    "value": "window",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.okular.class": {
+    "type": "str",
+    "value": "^org\\.kde\\.okular$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.okular.bar_background": {
+    "type": "str",
+    "value": "@app_background",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.okular.alpha_source": {
+    "type": "str",
+    "value": "window",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.gwenview.class": {
+    "type": "str",
+    "value": "^org\\.kde\\.gwenview$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.gwenview.bar_background": {
+    "type": "str",
+    "value": "@app_background",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.gwenview.alpha_source": {
+    "type": "str",
+    "value": "window",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.ark.class": {
+    "type": "str",
+    "value": "^org\\.kde\\.ark$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.ark.bar_background": {
+    "type": "str",
+    "value": "@app_background",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.ark.alpha_source": {
+    "type": "str",
+    "value": "window",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.spectacle.class": {
+    "type": "str",
+    "value": "^org\\.kde\\.spectacle$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.spectacle.bar_background": {
+    "type": "str",
+    "value": "@app_background",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.spectacle.alpha_source": {
+    "type": "str",
+    "value": "window",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.nwg_look.class": {
+    "type": "str",
+    "value": "^nwg-look$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.nwg_look.bar_background": {
+    "type": "str",
+    "value": "@app_background",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.nwg_look.alpha_source": {
+    "type": "str",
+    "value": "window",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.nm_connection_editor.class": {
+    "type": "str",
+    "value": "^nm-connection-editor$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.nm_connection_editor.bar_background": {
+    "type": "str",
+    "value": "@app_background",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.nm_connection_editor.alpha_source": {
+    "type": "str",
+    "value": "window",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.firefox.class": {
+    "type": "str",
+    "value": "^firefox$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.firefox.bar_background": {
+    "type": "str",
+    "value": "#1c1b22",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.polkit.class": {
+    "type": "str",
+    "value": "^org\\.kde\\.polkit-kde-authentication-agent-1$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.polkit.bar_background": {
+    "type": "str",
+    "value": "@app_background",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.polkit.alpha_source": {
+    "type": "str",
+    "value": "window",
+    "kind": "derivada/condicional",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [],
+    "conditional_components": [
+      "hyprland"
+    ],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.foot.class": {
+    "type": "str",
+    "value": "^foot$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.foot.bar_background": {
+    "type": "str",
+    "value": "@terminal_background",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.foot.alpha_source": {
+    "type": "str",
+    "value": "terminal",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.spotify.class": {
+    "type": "str",
+    "value": "^spotify$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.spotify.bar_background": {
+    "type": "str",
+    "value": "#121212",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.steam.class": {
+    "type": "str",
+    "value": "^steam$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.steam.bar_background": {
+    "type": "str",
+    "value": "#171a21",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.discord.class": {
+    "type": "str",
+    "value": "^discord$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.discord.bar_background": {
+    "type": "str",
+    "value": "#2b2d31",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kwrite.class": {
+    "type": "str",
+    "value": "^org\\.kde\\.kwrite$",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kwrite.bar_background": {
+    "type": "str",
+    "value": "@app_background",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "hyprland.bar_overrides.kwrite.alpha_source": {
+    "type": "str",
+    "value": "window",
+    "kind": "directa",
+    "direct_components": [
+      "hyprland"
+    ],
+    "render_changed_components": [
+      "hyprland"
+    ],
+    "conditional_components": [],
+    "components": [
+      "hyprland"
+    ]
+  },
+  "system_dialog.background": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "system-dialogs"
+    ]
+  },
+  "system_dialog.polkit_background": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "system-dialogs"
+    ]
+  },
+  "system_dialog.text": {
+    "type": "str",
+    "value": "#e4e5e8",
+    "kind": "directa",
+    "direct_components": [
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "system-dialogs"
+    ]
+  },
+  "system_dialog.alpha": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "system-dialogs"
+    ]
+  },
+  "system_dialog.entry_alpha": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "system-dialogs"
+    ]
+  },
+  "system_dialog.button_alpha": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "system-dialogs"
+    ]
+  },
+  "system_dialog.radius_px": {
+    "type": "int",
+    "value": 12,
+    "kind": "directa",
+    "direct_components": [
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "system-dialogs"
+    ]
+  },
+  "system_dialog.control_radius_px": {
+    "type": "int",
+    "value": 8,
+    "kind": "directa",
+    "direct_components": [
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "system-dialogs"
+    ]
+  },
+  "system_dialog.font": {
+    "type": "str",
+    "value": "Adwaita Sans",
+    "kind": "directa",
+    "direct_components": [
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "system-dialogs"
+    ]
+  },
+  "system_dialog.font_fallback": {
+    "type": "str",
+    "value": "Noto Sans",
+    "kind": "directa",
+    "direct_components": [
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "system-dialogs"
+    ]
+  },
+  "system_dialog.font_size_px": {
+    "type": "float",
+    "value": 11.7,
+    "kind": "directa",
+    "direct_components": [
+      "system-dialogs"
+    ],
+    "render_changed_components": [
+      "system-dialogs"
+    ],
+    "conditional_components": [],
+    "components": [
+      "system-dialogs"
+    ]
+  },
+  "waybar.position": {
+    "type": "str",
+    "value": "top",
+    "kind": "directa",
+    "direct_components": [
+      "power_panel",
+      "user-panel",
+      "waybar"
+    ],
+    "render_changed_components": [
+      "waybar"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel",
+      "user-panel",
+      "waybar"
+    ]
+  },
+  "waybar.popup_clearance_px": {
+    "type": "int",
+    "value": 4,
+    "kind": "derivada/condicional",
+    "direct_components": [
+      "waybar"
+    ],
+    "render_changed_components": [],
+    "conditional_components": [
+      "waybar"
+    ],
+    "components": [
+      "waybar"
+    ]
+  },
+  "waybar.border_enabled": {
+    "type": "bool",
+    "value": false,
+    "kind": "directa",
+    "direct_components": [
+      "waybar"
+    ],
+    "render_changed_components": [
+      "waybar"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar"
+    ]
+  },
+  "waybar.hover_alpha": {
+    "type": "float",
+    "value": 0.85,
+    "kind": "directa",
+    "direct_components": [
+      "waybar"
+    ],
+    "render_changed_components": [
+      "waybar"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar"
+    ]
+  },
+  "waybar.muted_alpha": {
+    "type": "float",
+    "value": 0.48,
+    "kind": "directa",
+    "direct_components": [
+      "waybar"
+    ],
+    "render_changed_components": [
+      "waybar"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar"
+    ]
+  },
+  "waybar.icon_mode": {
+    "type": "str",
+    "value": "multicolor",
+    "kind": "directa",
+    "direct_components": [
+      "waybar"
+    ],
+    "render_changed_components": [
+      "waybar"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar"
+    ]
+  },
+  "waybar.icon_mono_color": {
+    "type": "str",
+    "value": "#ffffff",
+    "kind": "derivada/condicional",
+    "direct_components": [
+      "waybar"
+    ],
+    "render_changed_components": [],
+    "conditional_components": [
+      "waybar"
+    ],
+    "components": [
+      "waybar"
+    ]
+  },
+  "waybar.mono_values": {
+    "type": "bool",
+    "value": true,
+    "kind": "derivada/condicional",
+    "direct_components": [
+      "waybar"
+    ],
+    "render_changed_components": [],
+    "conditional_components": [
+      "waybar"
+    ],
+    "components": [
+      "waybar"
+    ]
+  },
+  "waybar.taskbar_style": {
+    "type": "int",
+    "value": 1,
+    "kind": "directa",
+    "direct_components": [
+      "waybar"
+    ],
+    "render_changed_components": [
+      "waybar"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar"
+    ]
+  },
+  "waybar.background": {
+    "type": "str",
+    "value": "global",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "waybar.alpha": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "waybar"
+    ],
+    "render_changed_components": [
+      "waybar"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar"
+    ]
+  },
+  "waybar.status_alpha": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "waybar"
+    ],
+    "render_changed_components": [
+      "waybar"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar"
+    ]
+  },
+  "waybar.border": {
+    "type": "str",
+    "value": "global",
+    "kind": "solo validada/no consumida en el perfil actual",
+    "direct_components": [],
+    "render_changed_components": [],
+    "conditional_components": [],
+    "components": []
+  },
+  "waybar.border_alpha": {
+    "type": "str",
+    "value": "global",
+    "kind": "derivada/condicional",
+    "direct_components": [
+      "waybar"
+    ],
+    "render_changed_components": [],
+    "conditional_components": [
+      "waybar"
+    ],
+    "components": [
+      "waybar"
+    ]
+  },
+  "waybar.status_border_alpha": {
+    "type": "str",
+    "value": "global",
+    "kind": "derivada/condicional",
+    "direct_components": [
+      "waybar"
+    ],
+    "render_changed_components": [],
+    "conditional_components": [
+      "waybar"
+    ],
+    "components": [
+      "waybar"
+    ]
+  },
+  "waybar.radius_px": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "waybar"
+    ],
+    "render_changed_components": [
+      "waybar"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar"
+    ]
+  },
+  "waybar.font": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "waybar"
+    ],
+    "render_changed_components": [
+      "waybar"
+    ],
+    "conditional_components": [],
+    "components": [
+      "waybar"
+    ]
+  },
+  "power_panel.background": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "power_panel"
+    ],
+    "render_changed_components": [
+      "power_panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "power_panel.alpha": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "power_panel"
+    ],
+    "render_changed_components": [
+      "power_panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "power_panel.border": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "power_panel"
+    ],
+    "render_changed_components": [
+      "power_panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "power_panel.border_alpha": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "power_panel"
+    ],
+    "render_changed_components": [
+      "power_panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "power_panel.radius_px": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "power_panel"
+    ],
+    "render_changed_components": [
+      "power_panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "power_panel.tooltip_radius_px": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "power_panel"
+    ],
+    "render_changed_components": [
+      "power_panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "power_panel.font": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "power_panel"
+    ],
+    "render_changed_components": [
+      "power_panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "power_panel.hover": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "power_panel"
+    ],
+    "render_changed_components": [
+      "power_panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "power_panel.hover_alpha": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "power_panel"
+    ],
+    "render_changed_components": [
+      "power_panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "power_panel.active": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "power_panel"
+    ],
+    "render_changed_components": [
+      "power_panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "power_panel.active_alpha": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "power_panel"
+    ],
+    "render_changed_components": [
+      "power_panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "power_panel.text": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "power_panel"
+    ],
+    "render_changed_components": [
+      "power_panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "power_panel.icon_poweroff": {
+    "type": "str",
+    "value": "#f38ba8",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "power_panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "power_panel.icon_reboot": {
+    "type": "str",
+    "value": "#fab387",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "power_panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "power_panel.icon_sleep": {
+    "type": "str",
+    "value": "#89b4fa",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "power_panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "power_panel.icon_logout": {
+    "type": "str",
+    "value": "#b4befe",
+    "kind": "derivada/especial",
+    "direct_components": [],
+    "render_changed_components": [
+      "power_panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "power_panel.icon_mode": {
+    "type": "str",
+    "value": "multicolor",
+    "kind": "directa",
+    "direct_components": [
+      "power_panel"
+    ],
+    "render_changed_components": [
+      "power_panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "power_panel.icon_mono_color": {
+    "type": "str",
+    "value": "#ffffff",
+    "kind": "derivada/condicional",
+    "direct_components": [
+      "power_panel"
+    ],
+    "render_changed_components": [],
+    "conditional_components": [
+      "power_panel"
+    ],
+    "components": [
+      "power_panel"
+    ]
+  },
+  "user_panel.border_alpha": {
+    "type": "float",
+    "value": 0.85,
+    "kind": "directa",
+    "direct_components": [
+      "user-panel"
+    ],
+    "render_changed_components": [
+      "user-panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "user-panel"
+    ]
+  },
+  "user_panel.hover_border_alpha": {
+    "type": "float",
+    "value": 0.55,
+    "kind": "directa",
+    "direct_components": [
+      "user-panel"
+    ],
+    "render_changed_components": [
+      "user-panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "user-panel"
+    ]
+  },
+  "user_panel.active_alpha": {
+    "type": "float",
+    "value": 0.18,
+    "kind": "directa",
+    "direct_components": [
+      "user-panel"
+    ],
+    "render_changed_components": [
+      "user-panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "user-panel"
+    ]
+  },
+  "user_panel.active_border_alpha": {
+    "type": "float",
+    "value": 0.65,
+    "kind": "directa",
+    "direct_components": [
+      "user-panel"
+    ],
+    "render_changed_components": [
+      "user-panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "user-panel"
+    ]
+  },
+  "user_panel.separator_alpha": {
+    "type": "float",
+    "value": 0.82,
+    "kind": "directa",
+    "direct_components": [
+      "user-panel"
+    ],
+    "render_changed_components": [
+      "user-panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "user-panel"
+    ]
+  },
+  "user_panel.disabled_alpha": {
+    "type": "float",
+    "value": 0.4,
+    "kind": "directa",
+    "direct_components": [
+      "user-panel"
+    ],
+    "render_changed_components": [
+      "user-panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "user-panel"
+    ]
+  },
+  "user_panel.card_border_alpha": {
+    "type": "float",
+    "value": 0.75,
+    "kind": "directa",
+    "direct_components": [
+      "user-panel"
+    ],
+    "render_changed_components": [
+      "user-panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "user-panel"
+    ]
+  },
+  "user_panel.scrollbar_alpha": {
+    "type": "float",
+    "value": 0.38,
+    "kind": "directa",
+    "direct_components": [
+      "user-panel"
+    ],
+    "render_changed_components": [
+      "user-panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "user-panel"
+    ]
+  },
+  "user_panel.scrollbar_hover_alpha": {
+    "type": "float",
+    "value": 0.58,
+    "kind": "directa",
+    "direct_components": [
+      "user-panel"
+    ],
+    "render_changed_components": [
+      "user-panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "user-panel"
+    ]
+  },
+  "user_panel.tooltip_border_alpha": {
+    "type": "float",
+    "value": 0.9,
+    "kind": "directa",
+    "direct_components": [
+      "user-panel"
+    ],
+    "render_changed_components": [
+      "user-panel"
+    ],
+    "conditional_components": [],
+    "components": [
+      "user-panel"
+    ]
+  },
+  "desktop_icons.label_size_px": {
+    "type": "int",
+    "value": 11,
+    "kind": "directa",
+    "direct_components": [
+      "desktop-icons"
+    ],
+    "render_changed_components": [
+      "desktop-icons"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons"
+    ]
+  },
+  "desktop_icons.label_small_px": {
+    "type": "int",
+    "value": 10,
+    "kind": "directa",
+    "direct_components": [
+      "desktop-icons"
+    ],
+    "render_changed_components": [
+      "desktop-icons"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons"
+    ]
+  },
+  "desktop_icons.label_large_px": {
+    "type": "int",
+    "value": 12,
+    "kind": "directa",
+    "direct_components": [
+      "desktop-icons"
+    ],
+    "render_changed_components": [
+      "desktop-icons"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons"
+    ]
+  },
+  "desktop_icons.hover_alpha": {
+    "type": "float",
+    "value": 0.9,
+    "kind": "directa",
+    "direct_components": [
+      "desktop-icons"
+    ],
+    "render_changed_components": [
+      "desktop-icons"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons"
+    ]
+  },
+  "desktop_icons.selected_border_alpha": {
+    "type": "float",
+    "value": 0.65,
+    "kind": "directa",
+    "direct_components": [
+      "desktop-icons"
+    ],
+    "render_changed_components": [
+      "desktop-icons"
+    ],
+    "conditional_components": [],
+    "components": [
+      "desktop-icons"
+    ]
+  },
+  "context_menu.hover_alpha": {
+    "type": "float",
+    "value": 0.9,
+    "kind": "directa",
+    "direct_components": [
+      "gtk",
+      "waybar",
+      "wofi-context-menu"
+    ],
+    "render_changed_components": [
+      "gtk",
+      "waybar",
+      "wofi-context-menu"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "waybar",
+      "wofi-context-menu"
+    ]
+  },
+  "context_menu.radius_menu_px": {
+    "type": "int",
+    "value": 12,
+    "kind": "directa",
+    "direct_components": [
+      "gtk",
+      "waybar",
+      "wofi-context-menu"
+    ],
+    "render_changed_components": [
+      "gtk",
+      "waybar",
+      "wofi-context-menu"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "waybar",
+      "wofi-context-menu"
+    ]
+  },
+  "context_menu.radius_item_px": {
+    "type": "int",
+    "value": 8,
+    "kind": "directa",
+    "direct_components": [
+      "gtk",
+      "waybar",
+      "wofi-context-menu"
+    ],
+    "render_changed_components": [
+      "gtk",
+      "waybar",
+      "wofi-context-menu"
+    ],
+    "conditional_components": [],
+    "components": [
+      "gtk",
+      "waybar",
+      "wofi-context-menu"
+    ]
+  },
+  "btop.cpu_box": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "btop"
+    ],
+    "render_changed_components": [
+      "btop"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop"
+    ]
+  },
+  "btop.mem_box": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "btop"
+    ],
+    "render_changed_components": [
+      "btop"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop"
+    ]
+  },
+  "btop.net_box": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "btop"
+    ],
+    "render_changed_components": [
+      "btop"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop"
+    ]
+  },
+  "btop.proc_box": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "btop"
+    ],
+    "render_changed_components": [
+      "btop"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop"
+    ]
+  },
+  "btop.div_line": {
+    "type": "str",
+    "value": "global",
+    "kind": "directa",
+    "direct_components": [
+      "btop"
+    ],
+    "render_changed_components": [
+      "btop"
+    ],
+    "conditional_components": [],
+    "components": [
+      "btop"
+    ]
+  }
+}

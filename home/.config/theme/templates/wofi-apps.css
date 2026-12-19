@@ -1,15 +1,15 @@
 @define-color text {{color.text}};
 @define-color subtext {{color.subtext}};
-@define-color lavender {{color.accent}};
-@define-color sapphire {{derived.accent.apps_sapphire}};
-@define-color surface {{color.surface0}};
-@define-color surface-hover {{derived.accent.apps_hover}};
-@define-color base rgba({{rgb:color.base}}, {{ui.alpha_window}});
+@define-color lavender {{derived.shell_accent.accent}};
+@define-color sapphire {{ui.colors.sapphire}};
+@define-color surface {{derived.shell_surfaces.surface0}};
+@define-color surface-hover {{derived.shell_accent.apps_hover}};
+@define-color base rgba({{rgb:shell.background}}, {{shell.alpha_window}});
 @define-color border-start __PALETTE_BORDER_ACTIVE_START__;
 @define-color border-end __PALETTE_BORDER_ACTIVE_END__;
 
 * {
-  font-family: '{{ui.font}}', 'Noto Sans', sans-serif;
+  font-family: '{{shell.font}}', 'Noto Sans', sans-serif;
 }
 
 /* Keep the layer-shell surface clear; its child (#outer-box) draws the frame. */
@@ -17,7 +17,7 @@ window {
   margin: 0;
   padding: 2px;
   border: none;
-  border-radius: {{ui.radius_apps_panel_px}}px;
+  border-radius: {{shell.radius_apps_panel_px}}px;
   background-color: transparent;
   background-image: none;
 }
@@ -28,7 +28,7 @@ window {
   /* Transparent but same width: the menu stays exactly 372x342 and its
      content keeps the previous position, without a visible frame. */
   border: {{ui.border_width_px}}px solid transparent;
-  border-radius: {{ui.radius_apps_panel_px}}px;
+  border-radius: {{shell.radius_apps_panel_px}}px;
   background-color: @base;
   background-image: none;
 }
@@ -40,9 +40,9 @@ window {
   outline-style: none;
   outline-width: 0;
   box-shadow: none;
-  border-radius: {{ui.radius_apps_input_px}}px;
+  border-radius: {{shell.radius_apps_input_px}}px;
   color: @text;
-  background-color: rgba({{rgb:color.surface0}}, {{ui.alpha_input}});
+  background-color: rgba({{rgb:derived.shell_surfaces.surface0}}, {{shell.alpha_input}});
   background-image: none;
 }
 
@@ -74,7 +74,7 @@ window {
   margin: 0 1.1px;
   padding: 8px 3px;
   border: none;
-  border-radius: {{ui.radius_control_px}}px;
+  border-radius: {{shell.radius_control_px}}px;
   outline-style: none;
 }
 
@@ -114,7 +114,7 @@ window {
 #entry:selected,
 #entry:focus {
   color: @text;
-  background-color: rgba({{rgb:derived.accent.selected}}, {{ui.alpha_hover}});
+  background-color: rgba({{rgb:derived.shell_surfaces.surface1}}, {{shell.alpha_hover}});
   background-image: none;
 }
 
@@ -127,7 +127,7 @@ window {
 #text {
   margin: 0;
   color: @subtext;
-  font-size: {{ui.font_size_apps_px}}px;
+  font-size: {{shell.font_size_apps_px}}px;
   font-weight: normal;
 }
 
@@ -135,7 +135,7 @@ window {
 #entry:selected #text,
 #entry:focus #text {
   color: @text;
-  font-size: {{ui.font_size_apps_px}}px;
+  font-size: {{shell.font_size_apps_px}}px;
   font-weight: normal;
 }
 
@@ -154,7 +154,7 @@ window {
 /* Keep the hovered card visible even when it is also the keyboard selection. */
 #inner-box.mouse-mode #entry.grid-hover,
 #inner-box.mouse-mode #entry.grid-hover:hover {
-  background-color: rgba({{rgb:derived.accent.selected}}, {{ui.alpha_hover}});
+  background-color: rgba({{rgb:derived.shell_surfaces.surface1}}, {{shell.alpha_hover}});
   background-image: none;
 }
 
@@ -177,7 +177,7 @@ window {
 }
 
 #recent-box.mouse-mode #entry:hover {
-  background-color: rgba({{rgb:derived.accent.selected}}, {{ui.alpha_hover}});
+  background-color: rgba({{rgb:derived.shell_surfaces.surface1}}, {{shell.alpha_hover}});
   background-image: none;
 }
 
@@ -187,7 +187,7 @@ window {
 
 #recent-box.mouse-mode #entry.grid-hover,
 #recent-box.mouse-mode #entry.grid-hover:hover {
-  background-color: rgba({{rgb:derived.accent.selected}}, {{ui.alpha_hover}});
+  background-color: rgba({{rgb:derived.shell_surfaces.surface1}}, {{shell.alpha_hover}});
   background-image: none;
 }
 
@@ -196,13 +196,55 @@ window {
   color: @text;
 }
 
+/* Favoritas uses its own flow box; mirror the hovered-card treatment. */
+#favorites-box #entry.grid-hover,
+#favorites-box #entry.grid-hover:hover {
+  background-color: rgba({{rgb:derived.shell_surfaces.surface1}}, {{shell.alpha_hover}});
+  background-image: none;
+}
+
+#favorites-box #entry.grid-hover #text,
+#favorites-box #entry.grid-hover:hover #text {
+  color: @text;
+}
+
+/* Hide the saved keyboard selection while the pointer owns Favoritas. */
+#favorites-box:hover #entry:selected:not(:hover) {
+  background-color: transparent;
+  background-image: none;
+}
+
+#favorites-box:hover #entry:selected:not(:hover) #text {
+  color: @subtext;
+}
+
+#favorites-box #entry:selected:not(:focus) {
+  background-color: transparent;
+  background-image: none;
+}
+
+#favorites-box #entry:selected:not(:focus) #text {
+  color: @subtext;
+}
+
+/* The Recent and Apps flow boxes retain independent selections; only render
+   the Recent selection while it still owns keyboard focus. */
+#recent-box #entry:selected:not(:focus) {
+  background-color: transparent;
+  background-image: none;
+}
+
+#recent-box #entry:selected:not(:focus) #text {
+  color: @subtext;
+}
+
 #apps-tooltip {
   margin: 0;
   padding: 4px 6.5px;
-  border: 1px solid rgba({{rgb:derived.accent.apps_tooltip_border}}, 0.25);
+  border: 1px solid rgba({{rgb:derived.shell_accent.apps_tooltip_border}}, 0.25);
   border-radius: 5.5px;
   color: @text;
-  background-color: rgba({{rgb:color.base}}, {{ui.alpha_tooltip}});
+  background-color: rgba({{rgb:derived.shell_surfaces.apps_tooltip}}, {{shell.alpha_tooltip}});
   background-image: none;
 }
 

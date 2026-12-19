@@ -13,9 +13,9 @@ window#power-panel-window {
 }
 
 #power-panel-surface {
-    background-color: {{rgba0f:power_panel.background,power_panel.alpha,color.base,ui.alpha_window}}; /* crust, like Waybar */
-    border: 0.5px solid {{rgba0f:power_panel.border,power_panel.border_alpha,color.surface1,ui.alpha_border}}; /* surface1 */
-    border-radius: {{fallback:power_panel.radius_px,ui.radius_panel_px}}px; /* fallback de escala 1.0 */
+    background-color: {{rgba0f:power_panel.background,power_panel.alpha,shell.background,shell.alpha_window}}; /* crust, like Waybar */
+    border: 0.5px solid {{rgba0f:power_panel.border,power_panel.border_alpha,derived.shell_surfaces.surface1,ui.alpha_border}}; /* surface1 */
+    border-radius: {{fallback:power_panel.radius_px,shell.radius_panel_px}}px; /* fallback de escala 1.0 */
     box-shadow: none;
 }
 
@@ -38,11 +38,11 @@ button.power-action {
 }
 
 button.power-action:hover {
-    background-color: {{rgba0f:power_panel.hover,power_panel.hover_alpha,color.surface1,ui.alpha_hover}}; /* surface1 */
+    background-color: {{rgba0f:power_panel.hover,power_panel.hover_alpha,derived.shell_surfaces.surface1,shell.alpha_hover}}; /* surface1 */
 }
 
 button.power-action:active {
-    background-color: {{rgba0f:power_panel.active,power_panel.active_alpha,color.surface2,ui.alpha_border}}; /* surface2 */
+    background-color: {{rgba0f:power_panel.active,power_panel.active_alpha,derived.shell_accent.power_panel_active,ui.alpha_border}}; /* surface2 */
 }
 
 button.power-action:focus {
@@ -57,16 +57,16 @@ button.power-action:focus {
 }
 
 tooltip {
-    background-color: {{rgba0f:power_panel.background,power_panel.alpha,color.base,ui.alpha_window}};
-    border: 1px solid {{rgba0f:power_panel.border,power_panel.border_alpha,color.surface1,ui.alpha_border}};
-    border-radius: {{fallback:power_panel.tooltip_radius_px,ui.radius_control_px}}px;
+    background-color: {{rgba0f:power_panel.background,power_panel.alpha,derived.shell_surfaces.base,shell.alpha_window}};
+    border: 1px solid {{rgba0f:power_panel.border,power_panel.border_alpha,derived.shell_surfaces.surface1,ui.alpha_border}};
+    border-radius: {{fallback:power_panel.tooltip_radius_px,shell.radius_control_px}}px;
     padding: 4px 8px;
     box-shadow: none;
 }
 
 tooltip label {
     color: {{fallback:power_panel.text,color.text}};
-    font-family: "{{fallback:power_panel.font,ui.font}}", "FreeSans", sans-serif;
+    font-family: "{{fallback:power_panel.font,shell.font}}", "FreeSans", sans-serif;
     font-size: 12px;
 }
 

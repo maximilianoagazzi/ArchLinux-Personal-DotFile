@@ -40,7 +40,7 @@
   "custom/spotify-prev": {
     "exec": "/home/maxi/.local/bin/waybar-spotify render prev",
     "return-type": "json",
-    "interval": 2,
+    "interval": 0.5,
     "hide-empty-text": true,
     "on-click": "/home/maxi/.local/bin/waybar-spotify previous",
     "tooltip": false
@@ -55,7 +55,7 @@
   "custom/spotify-play": {
     "exec": "/home/maxi/.local/bin/waybar-spotify render play",
     "return-type": "json",
-    "interval": 2,
+    "interval": 0.5,
     "hide-empty-text": true,
     "on-click": "/home/maxi/.local/bin/waybar-spotify play-pause",
     "tooltip": false
@@ -63,7 +63,7 @@
   "custom/spotify-next": {
     "exec": "/home/maxi/.local/bin/waybar-spotify render next",
     "return-type": "json",
-    "interval": 2,
+    "interval": 0.5,
     "hide-empty-text": true,
     "on-click": "/home/maxi/.local/bin/waybar-spotify next",
     "tooltip": false
@@ -71,7 +71,7 @@
   "custom/spotify-mute": {
     "exec": "/home/maxi/.local/bin/waybar-spotify render mute",
     "return-type": "json",
-    "interval": 2,
+    "interval": 0.5,
     "hide-empty-text": true,
     "on-click": "/home/maxi/.local/bin/waybar-spotify mute",
     "tooltip": false
@@ -203,8 +203,8 @@
   },
   "hyprland/language": {
     "format": "⌨ {shortDescription}",
-    "keyboard-name": "at-translated-set-2-keyboard",
-    "on-click": "hyprctl switchxkblayout at-translated-set-2-keyboard next"
+    "keyboard-name": "sonix-usb-device-keyboard",
+    "on-click": "hyprctl switchxkblayout all next"
   },
   "group/volume": {
     "orientation": "horizontal",
@@ -226,7 +226,7 @@
   },
   "pulseaudio": {
     "format": "{icon} {volume}%",
-    "format-muted": " {volume}%",
+    "format-muted": " 0%",
     "format-icons": {
       "default": [
         "",
@@ -278,6 +278,7 @@
     "exec": "/home/maxi/.local/bin/waybar-workspaces render 1",
     "return-type": "json",
     "interval": 1,
+    "hide-empty-text": true,
     "tooltip": false,
     "on-click": "/home/maxi/.local/bin/waybar-workspaces switch 1",
     "on-scroll-up": "/home/maxi/.local/bin/waybar-workspaces scroll up",
@@ -287,6 +288,7 @@
     "exec": "/home/maxi/.local/bin/waybar-workspaces render 2",
     "return-type": "json",
     "interval": 1,
+    "hide-empty-text": true,
     "tooltip": false,
     "on-click": "/home/maxi/.local/bin/waybar-workspaces switch 2",
     "on-scroll-up": "/home/maxi/.local/bin/waybar-workspaces scroll up",
@@ -296,6 +298,7 @@
     "exec": "/home/maxi/.local/bin/waybar-workspaces render 3",
     "return-type": "json",
     "interval": 1,
+    "hide-empty-text": true,
     "tooltip": false,
     "on-click": "/home/maxi/.local/bin/waybar-workspaces switch 3",
     "on-scroll-up": "/home/maxi/.local/bin/waybar-workspaces scroll up",
@@ -305,6 +308,7 @@
     "exec": "/home/maxi/.local/bin/waybar-workspaces render 4",
     "return-type": "json",
     "interval": 1,
+    "hide-empty-text": true,
     "tooltip": false,
     "on-click": "/home/maxi/.local/bin/waybar-workspaces switch 4",
     "on-scroll-up": "/home/maxi/.local/bin/waybar-workspaces scroll up",
@@ -314,6 +318,7 @@
     "exec": "/home/maxi/.local/bin/waybar-workspaces render 5",
     "return-type": "json",
     "interval": 1,
+    "hide-empty-text": true,
     "tooltip": false,
     "on-click": "/home/maxi/.local/bin/waybar-workspaces switch 5",
     "on-scroll-up": "/home/maxi/.local/bin/waybar-workspaces scroll up",

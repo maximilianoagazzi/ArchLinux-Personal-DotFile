@@ -3,7 +3,7 @@
 
 The Waybar layout changes when modules are added or removed, so this script
 never uses fixed screen coordinates.  It reads the live accessible tree and
-returns one of: apps, arch, waybar, outside, unknown.
+returns one of: apps, arch, outside, unknown.
 
 The lookup is deliberately narrow (application -> frame -> bar -> modules-left)
 and uses low-level D-Bus calls without per-object introspection.  It therefore
@@ -138,110 +138,177 @@ def module_container(a11y, dest, parent_path, leftmost):
     return max(candidates, key=lambda item: item[2][0])
 
 
+def waybar_surfaces():
+    """Return each Waybar surface with its output origin and monitor geometry."""
+    try:
+        raw = subprocess.check_output(
+            [HYPRCTL, "layers", "-j"], text=True, timeout=2
+        )
+        layers = json.loads(raw)
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+        return []
+
+    surfaces = []
+    for output, monitor in layers.items():
+        for level in monitor.get("levels", {}).values():
+            for layer in level:
+                if layer.get("namespace") != "waybar":
+                    continue
+                try:
+                    rect = [
+                        int(layer["x"]), int(layer["y"]),
+                        int(layer["w"]), int(layer["h"]),
+                    ]
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if rect[2] > 0 and rect[3] > 0:
+                    surfaces.append((output, rect))
+    return sorted(surfaces, key=lambda item: (item[1][1], item[1][0], item[0]))
+
+
+def geometry_for_frame(a11y, dest, frame_path, frame_rect, origin, image_gap):
+    """Find Apps/Arch in one frame; return global rectangles."""
+    bar = module_container(a11y, dest, frame_path, leftmost=False)
+    if not bar:
+        return None
+    left = module_container(a11y, dest, bar[1], leftmost=True)
+    if not left:
+        return None
+
+    candidates = {"apps": [], "arch": [], "image_panels": []}
+    groups = []
+    for child_dest, child_path in a11y.children(dest, left[1]):
+        role = a11y.role(child_dest, child_path)
+        if role not in ("filler", "panel", "box"):
+            continue
+        rect = a11y.extents(child_dest, child_path)
+        if rect is not None:
+            groups.append((child_dest, child_path, rect))
+    groups.sort(key=lambda item: item[2][0])
+
+    def walk(node_dest, node_path, ancestors, depth):
+        if depth > 8:
+            return False
+        role = a11y.role(node_dest, node_path)
+        rect = None
+        name = ""
+        if role in ("label", "icon", "panel", "fill", "filler"):
+            rect = a11y.extents(node_dest, node_path)
+        if role == "label":
+            props = a11y.props(node_dest, node_path)
+            name = str(props.get("Name", ""))
+
+        if role == "label" and name == "Apps" and rect:
+            clickable = rect
+            for ancestor_role, ancestor_rect in reversed(ancestors):
+                if ancestor_role == "panel" and ancestor_rect:
+                    clickable = ancestor_rect
+                    break
+            candidates["apps"].append(clickable)
+
+        if role == "icon" and rect:
+            for ancestor_role, ancestor_rect in reversed(ancestors):
+                if ancestor_role == "panel" and ancestor_rect:
+                    if ancestor_rect[2] <= 80 and ancestor_rect[3] <= 40:
+                        clickable_rect = [
+                            ancestor_rect[0], ancestor_rect[1],
+                            max(1, ancestor_rect[2] - image_gap),
+                            ancestor_rect[3],
+                        ]
+                        candidates["arch"].append(clickable_rect)
+                        if clickable_rect not in candidates["image_panels"]:
+                            candidates["image_panels"].append(clickable_rect)
+                    break
+
+        if candidates["apps"] and candidates["arch"]:
+            return True
+        if len(candidates["image_panels"]) >= 2 and candidates["arch"]:
+            return True
+
+        next_ancestors = ancestors + [(role, rect)]
+        for child_dest, child_path in a11y.children(node_dest, node_path):
+            if walk(child_dest, child_path, next_ancestors, depth + 1):
+                return True
+        return False
+
+    # The first (leftmost) group contains Arch + Apps; later groups are
+    # unrelated capsules and need not be traversed.
+    for group_dest, group_path, _group_rect in groups:
+        walk(group_dest, group_path, [], 0)
+        if (candidates["apps"] and candidates["arch"]) or (
+            len(candidates["image_panels"]) >= 2 and candidates["arch"]
+        ):
+            break
+
+    image_panels = sorted(candidates["image_panels"], key=lambda rect: rect[0])
+    apps = candidates["apps"][0] if candidates["apps"] else (
+        image_panels[1] if len(image_panels) >= 2 else None
+    )
+    arch_candidates = []
+    for rect in candidates["arch"]:
+        if apps and rect[0] < apps[0] and rect[1] < apps[1] + apps[3]:
+            arch_candidates.append(rect)
+    arch = (
+        max(arch_candidates, key=lambda rect: rect[0])
+        if arch_candidates
+        else (image_panels[0] if image_panels else
+              (candidates["arch"][0] if candidates["arch"] else None))
+    )
+
+    def to_global(rect):
+        if rect is None:
+            return None
+        return [rect[0] + origin[0], rect[1] + origin[1], rect[2], rect[3]]
+
+    return {
+        "waybar": [origin[0], origin[1], frame_rect[2], frame_rect[3]],
+        "apps": to_global(apps),
+        "arch": to_global(arch),
+    }
+
+
 def find_geometry():
     a11y = A11yBus()
     image_gap = image_module_gap()
+    surfaces = waybar_surfaces()
+    output_geometry = {}
+    used_outputs = set()
 
     for app_dest, app_path in a11y.waybar_apps():
-        frame = None
+        frames = []
         for child_dest, child_path in a11y.children(app_dest, app_path):
             if a11y.role(child_dest, child_path) == "frame":
                 rect = a11y.extents(child_dest, child_path)
                 if rect is not None:
-                    frame = (child_dest, child_path, rect)
-                    break
-        if not frame:
-            continue
+                    frames.append((child_dest, child_path, rect))
 
-        dest, frame_path, frame_rect = frame
-        bar = module_container(a11y, dest, frame_path, leftmost=False)
-        if not bar:
-            continue
-        left = module_container(a11y, dest, bar[1], leftmost=True)
-        if not left:
-            continue
-
-        candidates = {"apps": [], "arch": [], "image_panels": []}
-        groups = []
-        for child_dest, child_path in a11y.children(dest, left[1]):
-            role = a11y.role(child_dest, child_path)
-            if role not in ("filler", "panel", "box"):
+        for frame_index, (dest, frame_path, frame_rect) in enumerate(frames):
+            # AT-SPI returns frame-local coordinates. Match each frame to its
+            # actual Waybar layer by size, then add that output's global origin.
+            match_index = next((
+                i for i, (name, surface) in enumerate(surfaces)
+                if name not in used_outputs
+                and surface[2:] == frame_rect[2:]
+            ), None)
+            if match_index is None:
+                match_index = next((
+                    i for i, (name, _surface) in enumerate(surfaces)
+                    if name not in used_outputs
+                ), None)
+            if match_index is None:
                 continue
-            rect = a11y.extents(child_dest, child_path)
-            if rect is not None:
-                groups.append((child_dest, child_path, rect))
-        groups.sort(key=lambda item: item[2][0])
+            output, surface = surfaces[match_index]
+            used_outputs.add(output)
+            geometry = geometry_for_frame(
+                a11y, dest, frame_path, frame_rect, (surface[0], surface[1]),
+                image_gap,
+            )
+            if geometry is not None:
+                output_geometry[output] = geometry
+        if output_geometry:
+            break
 
-        def walk(node_dest, node_path, ancestors, depth):
-            if depth > 8:
-                return False
-            role = a11y.role(node_dest, node_path)
-            rect = None
-            name = ""
-            if role in ("label", "icon", "panel", "fill", "filler"):
-                rect = a11y.extents(node_dest, node_path)
-            if role == "label":
-                props = a11y.props(node_dest, node_path)
-                name = str(props.get("Name", ""))
-
-            if role == "label" and name == "Apps" and rect:
-                clickable = rect
-                for ancestor_role, ancestor_rect in reversed(ancestors):
-                    if ancestor_role == "panel" and ancestor_rect:
-                        clickable = ancestor_rect
-                        break
-                candidates["apps"].append(clickable)
-
-            if role == "icon" and rect:
-                for ancestor_role, ancestor_rect in reversed(ancestors):
-                    if ancestor_role == "panel" and ancestor_rect:
-                        if ancestor_rect[2] <= 80 and ancestor_rect[3] <= 40:
-                            clickable_rect = [
-                                ancestor_rect[0], ancestor_rect[1],
-                                max(1, ancestor_rect[2] - image_gap),
-                                ancestor_rect[3],
-                            ]
-                            candidates["arch"].append(clickable_rect)
-                            if clickable_rect not in candidates["image_panels"]:
-                                candidates["image_panels"].append(clickable_rect)
-                        break
-
-            if candidates["apps"] and candidates["arch"]:
-                return True
-            if len(candidates["image_panels"]) >= 2 and candidates["arch"]:
-                return True
-
-            next_ancestors = ancestors + [(role, rect)]
-            for child_dest, child_path in a11y.children(node_dest, node_path):
-                if walk(child_dest, child_path, next_ancestors, depth + 1):
-                    return True
-            return False
-
-        # The first (leftmost) group contains Arch + Apps; later groups in
-        # modules-left are unrelated capsules and need not be traversed.
-        for group_dest, group_path, _group_rect in groups:
-            walk(group_dest, group_path, [], 0)
-            if (candidates["apps"] and candidates["arch"]) \
-                    or (len(candidates["image_panels"]) >= 2 and candidates["arch"]):
-                break
-
-        image_panels = sorted(candidates["image_panels"], key=lambda rect: rect[0])
-        apps = candidates["apps"][0] if candidates["apps"] else (
-            image_panels[1] if len(image_panels) >= 2 else None
-        )
-        arch_candidates = []
-        for rect in candidates["arch"]:
-            if apps and rect[0] < apps[0] and rect[1] < apps[1] + apps[3]:
-                arch_candidates.append(rect)
-        arch = (
-            max(arch_candidates, key=lambda rect: rect[0])
-            if arch_candidates
-            else (image_panels[0] if image_panels else
-                  (candidates["arch"][0] if candidates["arch"] else None))
-        )
-        return {"waybar": frame_rect, "apps": apps, "arch": arch}
-
-    return {"waybar": None, "apps": None, "arch": None}
+    return {"outputs": output_geometry}
 
 
 def inside(rect, x, y):
@@ -303,14 +370,14 @@ def main(argv):
         return 0
 
     x, y = point
-    if inside(geometry["apps"], x, y):
-        print("apps")
-    elif inside(geometry["arch"], x, y):
-        print("arch")
-    elif inside(geometry["waybar"], x, y):
-        print("waybar")
-    else:
-        print("outside")
+    for output in geometry["outputs"].values():
+        if inside(output["apps"], x, y):
+            print("apps")
+            return 0
+        if inside(output["arch"], x, y):
+            print("arch")
+            return 0
+    print("outside")
     return 0
 
 

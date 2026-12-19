@@ -21,7 +21,7 @@ Usage: $0 [--dry-run|--apply] [--build] [--with-vm-workarounds]
   (sin opciones)  Previsualiza el despliegue; no escribe nada.
   --dry-run       Igual que sin opciones; con --build previsualiza la compilación.
   --apply         Despliega home/ y crea los symlinks con confirmación.
-  --build         Compila desktop-icons, waybar-power-panel y waybar-user-panel
+  --build         Compila desktop-icons-instance, waybar-power-panel y waybar-user-panel
                   en ~/.local/bin. Sin --dry-run/--apply no despliega archivos.
   --with-vm-workarounds
                   Incluye vm-workarounds/ (parches de Steam y Spotify para la VM)
@@ -336,7 +336,7 @@ compile_helper() {
 build_helpers() {
   # pkg-config flags are space-separated; word splitting is intentional here.
   # shellcheck disable=SC2046
-  compile_helper desktop-icons "$SRC/desktop-icons/desktop-icons.c" \
+  compile_helper desktop-icons-instance "$SRC/desktop-icons/desktop-icons.c" \
     -std=c11 \
     $(pkg-config --cflags gtk+-3.0) \
     $(pkg-config --libs gtk+-3.0) \
@@ -356,6 +356,9 @@ if ((DEPLOY)); then
     rel="${src#"$SOURCE"/}"
     deploy_file "$src" "$rel" normal
   done < <(find "$SOURCE" -type f -print0 | sort -z)
+
+  deploy_file "$SRC/desktop-icons/desktop-icons-launcher" \
+    ".local/bin/desktop-icons" normal
 
   if ((WITH_VM)); then
     deploy_vm_workarounds

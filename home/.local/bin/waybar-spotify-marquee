@@ -18,6 +18,7 @@ back to the normal (static, truncated by Waybar) text and does not animate.
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -33,10 +34,10 @@ FRAME_DELAY = 0.12          # seconds per one-character step
 END_PAUSE = 1.2             # pause on the last text window
 SEPARATOR = "   •   "       # gap between the end and the start of the loop
 
-INFO_REFRESH = 2.0          # how often to ask waybar-spotify for metadata
+INFO_REFRESH = 0.5          # how often to ask waybar-spotify for metadata
 GEOMETRY_REFRESH = 1.0      # re-read AT-SPI extents while a long track is up
-NO_PLAYER_POLL = 2.0
-SHORT_TEXT_POLL = 1.0
+NO_PLAYER_POLL = 0.5
+SHORT_TEXT_POLL = 0.5
 LONG_TEXT_IDLE_POLL = 0.5   # pointer away from the bar
 AT_BAR_POLL = 0.15          # pointer on the bar but not over the info label
 
@@ -45,6 +46,47 @@ REGISTRY_ROOT = "/org/a11y/atspi/accessible/root"
 ACCESSIBLE = "org.a11y.atspi.Accessible"
 PROPERTIES = "org.freedesktop.DBus.Properties"
 COMPONENT = "org.a11y.atspi.Component"
+HYPRCTL = "/usr/bin/hyprctl"
+
+
+def waybar_surfaces():
+    """Return Waybar layer rectangles keyed by Hyprland output."""
+    try:
+        proc = subprocess.run(
+            [HYPRCTL, "layers", "-j"],
+            capture_output=True,
+            text=True,
+            timeout=1.0,
+        )
+        layers = json.loads(proc.stdout)
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+        return []
+
+    surfaces = []
+    for output, monitor in layers.items():
+        for level in monitor.get("levels", {}).values():
+            for layer in level:
+                if layer.get("namespace") != "waybar":
+                    continue
+                try:
+                    rect = [
+                        int(layer["x"]), int(layer["y"]),
+                        int(layer["w"]), int(layer["h"]),
+                    ]
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if rect[2] > 0 and rect[3] > 0:
+                    surfaces.append((output, rect))
+    return sorted(surfaces, key=lambda item: (item[1][1], item[1][0], item[0]))
+
+
+def point_in_rect(point, rect):
+    """Test a global cursor position against a global rectangle."""
+    if point is None or rect is None:
+        return False
+    x, y = point
+    left, top, width, height = rect
+    return left <= x < left + width and top <= y < top + height
 
 
 @dataclass
@@ -99,12 +141,14 @@ def cursor_position():
 class A11yGeometry:
     """Find and refresh the Spotify info label rectangle through AT-SPI."""
 
-    def __init__(self):
+    def __init__(self, output_name=None):
         self.session = None
         self.bus = None
         self.dest = None
         self.label_path = None
         self.rect = None
+        self.output_name = output_name or os.environ.get("WAYBAR_OUTPUT_NAME")
+        self.origin = None
 
     def _connect(self):
         try:
@@ -123,6 +167,7 @@ class A11yGeometry:
         self.dest = None
         self.label_path = None
         self.rect = None
+        self.origin = None
 
     def _call(self, dest, path, interface, method, *args):
         if self.bus is None:
@@ -196,85 +241,147 @@ class A11yGeometry:
                 apps.append((dest, path))
         return apps
 
-    def _find_in_app(self, dest, root):
-        for frame_dest, frame_path in self._children(dest, root):
-            for bar_dest, bar_path in self._children(dest, frame_path):
-                if self._extents(dest, bar_path) is None:
-                    continue
+    def _monitor_origins(self):
+        try:
+            proc = subprocess.run(
+                [HYPRCTL, "monitors", "-j"],
+                capture_output=True,
+                text=True,
+                timeout=1.0,
+            )
+            monitors = json.loads(proc.stdout)
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+            return {}
+        result = {}
+        for monitor in monitors:
+            try:
+                result[str(monitor["name"])] = (
+                    int(monitor["x"]), int(monitor["y"])
+                )
+            except (KeyError, TypeError, ValueError):
+                continue
+        return result
 
-                containers = []
-                for child_dest, child_path in self._children(dest, bar_path):
-                    rect = self._extents(dest, child_path)
-                    if rect is None:
-                        continue
-                    role = self._role(dest, child_path)
-                    if role in ("filler", "panel", "box"):
-                        containers.append((child_dest, child_path, rect))
+    def _frame_for_output(self, frames, surfaces):
+        """Match AT-SPI frames to Waybar layers, then select this output."""
+        output_name = self.output_name
+        if not output_name:
+            if len(surfaces) != 1:
+                return None
+            output_name = surfaces[0][0]
+            self.output_name = output_name
 
-                if not containers:
-                    continue
-
-                # modules-left is the leftmost filler.
-                left = min(containers, key=lambda item: item[2][0])
-                panels = []
-                for panel_dest, panel_path in self._children(dest, left[1]):
-                    rect = self._extents(dest, panel_path)
-                    if rect is None:
-                        continue
-                    role = self._role(dest, panel_path)
-                    if role in ("filler", "panel", "box"):
-                        panels.append((panel_dest, panel_path, rect))
-
-                if not panels:
-                    continue
-
-                # Spotify is the rightmost module in modules-left.  Its capsule
-                # is much wider than the Apps/workspace group, so a minimum
-                # width also keeps us from picking the left group.
-                panels.sort(key=lambda item: item[2][0], reverse=True)
-                for panel_dest, panel_path, panel_rect in panels:
-                    if panel_rect[2] < 200:
-                        continue
-
-                    labels = []
-
-                    def collect(node_dest, node_path, depth):
-                        if depth > 5:
-                            return
-                        role = self._role(node_dest, node_path)
-                        if role == "label":
-                            rect = self._extents(node_dest, node_path)
-                            if rect is not None:
-                                labels.append((node_dest, node_path, rect))
-                        for child_dest, child_path in self._children(
-                            node_dest, node_path
-                        ):
-                            collect(child_dest, child_path, depth + 1)
-
-                    collect(panel_dest, panel_path, 0)
-                    if not labels:
-                        continue
-
-                    # The info label is the widest label in the capsule;
-                    # the remaining labels are the small action glyphs.
-                    best = max(labels, key=lambda item: item[2][2])
-                    if best[2][2] < 100:
-                        continue
-                    return best
-
+        used_outputs = set()
+        for frame in frames:
+            frame_rect = frame[2]
+            match_index = next((
+                i for i, (name, surface) in enumerate(surfaces)
+                if name not in used_outputs
+                and surface[2:] == frame_rect[2:]
+            ), None)
+            if match_index is None:
+                match_index = next((
+                    i for i, (name, _surface) in enumerate(surfaces)
+                    if name not in used_outputs
+                ), None)
+            if match_index is None:
+                continue
+            output, _surface = surfaces[match_index]
+            used_outputs.add(output)
+            if output == output_name:
+                return frame
         return None
+
+    def _find_in_frame(self, dest, frame_path):
+        for bar_dest, bar_path in self._children(dest, frame_path):
+            if self._extents(bar_dest, bar_path) is None:
+                continue
+
+            containers = []
+            for child_dest, child_path in self._children(bar_dest, bar_path):
+                rect = self._extents(child_dest, child_path)
+                if rect is None:
+                    continue
+                role = self._role(child_dest, child_path)
+                if role in ("filler", "panel", "box"):
+                    containers.append((child_dest, child_path, rect))
+
+            if not containers:
+                continue
+
+            # modules-left is the leftmost filler.
+            left = min(containers, key=lambda item: item[2][0])
+            panels = []
+            for panel_dest, panel_path in self._children(left[0], left[1]):
+                rect = self._extents(panel_dest, panel_path)
+                if rect is None:
+                    continue
+                role = self._role(panel_dest, panel_path)
+                if role in ("filler", "panel", "box"):
+                    panels.append((panel_dest, panel_path, rect))
+
+            # Spotify is the rightmost sufficiently wide module in modules-left.
+            panels.sort(key=lambda item: item[2][0], reverse=True)
+            for panel_dest, panel_path, panel_rect in panels:
+                if panel_rect[2] < 200:
+                    continue
+                labels = []
+
+                def collect(node_dest, node_path, depth):
+                    if depth > 5:
+                        return
+                    role = self._role(node_dest, node_path)
+                    if role == "label":
+                        rect = self._extents(node_dest, node_path)
+                        if rect is not None:
+                            labels.append((node_dest, node_path, rect))
+                    for child_dest, child_path in self._children(
+                        node_dest, node_path
+                    ):
+                        collect(child_dest, child_path, depth + 1)
+
+                collect(panel_dest, panel_path, 0)
+                if labels:
+                    # The info label is the widest label in the Spotify capsule.
+                    best = max(labels, key=lambda item: item[2][2])
+                    if best[2][2] >= 100:
+                        return best
+        return None
+
+    @staticmethod
+    def _to_global(rect, origin):
+        if rect is None or origin is None:
+            return None
+        return rect[0] + origin[0], rect[1] + origin[1], rect[2], rect[3]
 
     def discover(self):
         if self.bus is None and not self._connect():
             return False
 
         try:
+            surfaces = waybar_surfaces()
+            origins = self._monitor_origins()
             for dest, root in self._waybar_apps():
-                found = self._find_in_app(dest, root)
-                if found is not None:
-                    self.dest = found[0]
-                    self.label_path = found[1]
-                    self.rect = found[2]
+                frames = []
+                for frame_dest, frame_path in self._children(dest, root):
+                    if self._role(frame_dest, frame_path) != "frame":
+                        continue
+                    rect = self._extents(frame_dest, frame_path)
+                    if rect is not None:
+                        frames.append((frame_dest, frame_path, rect))
+                frame = self._frame_for_output(frames, surfaces)
+                if frame is None:
+                    continue
+                origin = origins.get(self.output_name)
+                if origin is None:
+                    continue
+                found = self._find_in_frame(dest, frame[1])
+                if found is None:
+                    continue
+                self.dest, self.label_path = found[0], found[1]
+                self.origin = origin
+                self.rect = self._to_global(self._extents(*found[:2]), origin)
+                if self.rect is not None:
                     return True
         except Exception:
             self._drop()
@@ -287,13 +394,15 @@ class A11yGeometry:
         if self.bus is None or self.dest is None or self.label_path is None:
             return self.discover()
 
+        origin = self._monitor_origins().get(self.output_name)
         rect = self._extents(self.dest, self.label_path)
-        if rect is None:
+        if rect is None or origin is None:
             self.label_path = None
             self.rect = None
             return self.discover()
 
-        self.rect = rect
+        self.origin = origin
+        self.rect = self._to_global(rect, origin)
         return True
 
 
@@ -438,7 +547,6 @@ def main():
             time.sleep(LONG_TEXT_IDLE_POLL)
             continue
 
-        cursor_x, cursor_y = position
         rect = geometry.rect
         if rect is None:
             if force_emit or last_output != (text, tooltip):
@@ -449,7 +557,8 @@ def main():
             time.sleep(1.0)
             continue
 
-        label_x, label_y, label_width, label_height = rect
+        label_y, label_height = rect[1], rect[3]
+        cursor_y = position[1]
         at_bar = label_y <= cursor_y < label_y + label_height
 
         # On entering the bar, re-read the rectangle before deciding about x.
@@ -465,13 +574,10 @@ def main():
                 time.sleep(1.0)
                 continue
             rect = geometry.rect
-            label_x, label_y, label_width, label_height = rect
+            label_y, label_height = rect[1], rect[3]
             last_geometry_at = time.monotonic()
 
-        hover = (
-            at_bar
-            and label_x <= cursor_x < label_x + label_width
-        )
+        hover = point_in_rect(position, rect)
         last_at_bar = at_bar
 
         if not hover:

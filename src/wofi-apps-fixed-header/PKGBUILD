@@ -1,7 +1,7 @@
 # Maintainer: maxi (local package; based on Arch extra/wofi)
 pkgname=wofi-apps-fixed-header
 pkgver=1.5.3
-pkgrel=10
+pkgrel=19
 pkgdesc='Wofi 1.5.3 Apps grid with themeable context menu and safe uninstall flow'
 arch=('x86_64')
 url='https://hg.sr.ht/~scoopta/wofi'
@@ -10,8 +10,8 @@ depends=('glibc' 'cairo' 'gdk-pixbuf2' 'glib2' 'gtk3' 'gtk-layer-shell' 'json-gl
 makedepends=('cairo' 'gdk-pixbuf2' 'glib2' 'gtk3' 'gtk-layer-shell' 'json-glib' 'meson' 'pango' 'wayland')
 source=("wofi-v${pkgver}.tar.gz::${url}/archive/v${pkgver}.tar.gz"
         'wofi-apps-context-menu.patch')
-sha512sums=('59067d8ea080cde13ba4c278e5843e10300c9fd5e1a1445107f6045d01c23b2ceaf59cd3e0393c3d966553b04110c3ebb776b88df39885dd06620d3e49c8ffff' 'e5753294682372697de8f1c5fe315af48381926a31d6cf6d8005c9ff1efba5f44ecb65b853e643839484a2a6ceac18dc819b605c16d1bb46807bf72c308e3954')
-b2sums=('9d0d389a7ce6935c0800388b5e099f8ef7dbf154f67d0c022735382307efeafdf87ef12f1af9dc9ad78e06df78072b544ec987450d341f37980a54ee6ef9b871' '605267126dba3aa3af97e7adbefb4c47b48e9d4e4bde38523640063f7932fa0b2c350c7659af5cf258c1aa374c685702ccc53c6a5b2fa35c9a45ed0e814ca17d')
+sha512sums=('9daa0dc109fc6c33c2b9523ead70b206bc7add401c780a295e2f29bcbb3851aabdc0c9fd50aa6a8cb58024d3963456ccef95f01bcaa620418af0fcb283d606d7' '48d7cd32200b98137730c54718254683b25e9d4966a03d5d91dbae204f12264ebf0da96119f21da9733ba7f5d8ddc6641f2793c4c8a64bc32512f432f8f76e0b')
+b2sums=('9dd940e704fd8ca00313b3dfae7124218a983173e05134462255900d6655764fd77f2240dc121592dd7f64274e5a03bb5bbd493c9ab1b64fd5157a3221e7c2f0' 'e34e05f7b43e6045b1845cd76692c0b4265a597b893e3539bba5c5beddc6c906ec313da75247a6ceaaf6460dcbee8e56bc90b00e11a077061a78ec5dde763b98')
 
 prepare() {
   cd "$srcdir/wofi-v$pkgver"

@@ -1,0 +1,203 @@
+/* GTK 3 Adwaita named colors: tokens verified in the installed Adwaita CSS. */
+@define-color theme_bg_color {{rgba-css:ui.app_background,ui.alpha_window}};
+@define-color theme_fg_color {{ui.app_text}};
+@define-color theme_base_color {{rgba-css:ui.app_background,ui.alpha_window}};
+@define-color theme_text_color {{ui.app_text}};
+@define-color theme_selected_bg_color {{fallback:ui.selection,derived.ui_accent.accent}};
+@define-color theme_selected_fg_color {{fallback:ui.selection_text,color.base}};
+
+@define-color theme_unfocused_bg_color {{rgba-css:ui.app_background,ui.alpha_window}};
+@define-color theme_unfocused_fg_color {{fallback:ui.muted_text,color.subtext}};
+@define-color theme_unfocused_base_color {{rgba-css:ui.app_background,ui.alpha_window}};
+@define-color theme_unfocused_text_color {{fallback:ui.muted_text,color.subtext}};
+@define-color theme_unfocused_selected_bg_color {{fallback:ui.selection,derived.ui_accent.selected}};
+@define-color theme_unfocused_selected_fg_color {{fallback:ui.selection_text,ui.app_text}};
+
+@define-color insensitive_bg_color {{rgba-css:derived.ui_surfaces.control,ui.alpha_window}};
+@define-color insensitive_fg_color {{fallback:ui.muted_text,color.muted}};
+@define-color insensitive_base_color {{rgba-css:derived.ui_surfaces.control,ui.alpha_window}};
+@define-color unfocused_insensitive_color {{fallback:ui.muted_text,color.muted}};
+@define-color borders {{derived.ui_surfaces.border}};
+@define-color unfocused_borders {{derived.ui_surfaces.unfocused_border}};
+
+@define-color warning_color {{semantic.warning}};
+@define-color error_color {{semantic.danger}};
+@define-color success_color {{semantic.success}};
+@define-color content_view_bg {{rgba-css:ui.app_background,ui.alpha_window}};
+@define-color text_view_bg {{rgba-css:ui.app_background,ui.alpha_window}};
+
+/* Adwaita GTK 3 keeps some widget states outside the named-color palette. */
+treeview.view:selected {
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
+}
+scale highlight,
+progressbar progress,
+levelbar block.filled {
+  background-color: @theme_selected_bg_color;
+}
+scale slider,
+check:checked,
+radio:checked {
+  color: @theme_selected_bg_color;
+}
+
+/* Adwaita paints its dark window surface from a fixed shade, so the named
+ * colours alone never reach it. These selectors make the generated tokens
+ * authoritative. Only the toplevel carries ui.alpha_window; child surfaces
+ * show that single layer through, while text and controls stay opaque. */
+window.background:not(#window):not(#context-root):not(#user-panel-window):not(#power-panel-window):not(#system-dialog):not(.desktop-icons-context-popup),
+window:not(#window):not(#context-root):not(#user-panel-window):not(#power-panel-window):not(#system-dialog):not(.desktop-icons-context-popup) {
+  background-color: {{rgba-css:ui.app_background,ui.alpha_window}};
+}
+
+headerbar,
+.titlebar,
+.sidebar,
+placessidebar,
+stacksidebar,
+.view,
+treeview.view,
+iconview,
+textview text,
+list,
+scrolledwindow {
+  background-color: transparent;
+  background-image: none;
+}
+
+popover.background,
+menu:not(#desktop-context-menu):not(#desktop-context-submenu) {
+  background-color: {{rgba-css:ui.app_background,ui.alpha_window}};
+}
+popover > contents,
+popover list,
+popover scrolledwindow {
+  background-color: transparent;
+  background-image: none;
+}
+
+/* Waybar's SNI tray module exposes its GTK context menu as #tray menu. */
+#tray menu:not(#desktop-context-menu):not(#desktop-context-submenu) {
+  color: {{color.text}};
+  background-color: {{rgba-css:color.base,ui.alpha_window}};
+  background-image: none;
+  border: none;
+  border-radius: {{context_menu.radius_menu_px}}px;
+  padding: 4px;
+  box-shadow: none;
+}
+#tray menu:not(#desktop-context-menu):not(#desktop-context-submenu) menuitem {
+  color: {{color.text}};
+  font-family: "{{ui.font}}";
+  font-size: {{ui.font_size_apps_px}}px;
+  padding: 5px 9px;
+  border: none;
+  border-radius: {{context_menu.radius_item_px}}px;
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+}
+#tray menu:not(#desktop-context-menu):not(#desktop-context-submenu) menuitem:hover {
+  background-color: {{rgba-css:derived.ui_accent.hover,context_menu.hover_alpha}};
+  color: {{color.text}};
+  border: none;
+}
+#tray menu:not(#desktop-context-menu):not(#desktop-context-submenu) menuitem:disabled {
+  color: {{color.muted}};
+  background-color: transparent;
+}
+
+/* These rules give ordinary GTK applications their palette. They must not
+ * reach surfaces that ship their own CSS at PRIORITY_APPLICATION, because a
+ * user provider (PRIORITY_USER) wins over priority, not specificity. Wofi
+ * (#window/#context-root), the Waybar popups, both panels and desktop-icons
+ * system dialogs are excluded for the same reason the window surface above
+ * is excluded. */
+window:not(#window):not(#context-root):not(#user-panel-window):not(#power-panel-window):not(#system-dialog) button {
+  background-color: {{derived.ui_surfaces.control}};
+  background-image: none;
+  border-color: {{derived.ui_surfaces.border}};
+  box-shadow: none;
+}
+window:not(#window):not(#context-root):not(#user-panel-window):not(#power-panel-window):not(#system-dialog) button:hover {
+  background-color: {{derived.ui_surfaces.hover}};
+}
+window:not(#window):not(#context-root):not(#user-panel-window):not(#power-panel-window):not(#system-dialog) button:active,
+window:not(#window):not(#context-root):not(#user-panel-window):not(#power-panel-window):not(#system-dialog) button:checked {
+  background-color: {{derived.ui_surfaces.pressed}};
+}
+window:not(#window):not(#context-root):not(#user-panel-window):not(#power-panel-window):not(#system-dialog) button:disabled {
+  background-color: {{derived.ui_surfaces.control}};
+}
+window:not(#window):not(#context-root):not(#user-panel-window):not(#power-panel-window):not(#system-dialog) entry,
+window:not(#window):not(#context-root):not(#user-panel-window):not(#power-panel-window):not(#system-dialog) spinbutton {
+  background-color: {{derived.ui_surfaces.input}};
+  background-image: none;
+}
+
+/* GTK3 file chooser subtree only; the headerbar/action buttons are siblings
+ * of GtkFileChooserWidget and cannot be scoped here without affecting dialogs. */
+filechooser placessidebar,
+filechooser .sidebar {
+  background-color: {{rgba-css:ui.app_background,ui.alpha_window}};
+  background-image: none;
+  border: none;
+  box-shadow: none;
+}
+
+filechooser placessidebar row,
+filechooser treeview.view row {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  border-radius: {{ui.radius_control_px}}px;
+  box-shadow: none;
+}
+
+filechooser placessidebar row:hover,
+filechooser treeview.view row:hover {
+  background-color: {{fallback:ui.hover,color.surface1}};
+}
+
+filechooser placessidebar row:selected,
+filechooser treeview.view:selected,
+filechooser treeview.view row:selected,
+filechooser treeview.view:selected:focus {
+  background-color: {{fallback:ui.selection,color.accent}};
+  color: {{fallback:ui.selection_text,color.base}};
+}
+
+filechooser treeview.view {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  box-shadow: none;
+}
+
+filechooser button {
+  background-color: {{fallback:ui.control_bg,color.surface0}};
+  background-image: none;
+  border: {{ui.border_width_px}}px solid {{fallback:ui.border,color.surface1}};
+  border-radius: {{ui.radius_control_px}}px;
+  box-shadow: none;
+}
+
+filechooser button:hover {
+  background-color: {{fallback:ui.hover,color.surface1}};
+}
+
+filechooser button:active,
+filechooser button:checked {
+  background-color: {{fallback:ui.selection,color.accent}};
+  color: {{fallback:ui.selection_text,color.base}};
+}
+
+filechooser .path-bar button {
+  border-color: {{fallback:ui.border,color.surface1}};
+  border-radius: {{ui.radius_control_px}}px;
+}
+
+filechooser .path-bar button:hover {
+  background-color: {{fallback:ui.hover,color.surface1}};
+}

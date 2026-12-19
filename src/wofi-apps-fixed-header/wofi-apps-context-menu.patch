@@ -1,6 +1,6 @@
 diff -ruN a/wofi-v1.5.3/meson.build b/meson.build
 --- a/wofi-v1.5.3/meson.build	2026-01-06 03:20:21.000000000 -0300
-+++ b/meson.build	2026-11-17 16:35:10.347008332 -0300
++++ b/meson.build	2026-12-05 13:29:45.892889258 -0300
 @@ -5,7 +5,9 @@
  
  inc = include_directories('inc')
@@ -28,8 +28,8 @@ diff -ruN a/wofi-v1.5.3/meson.build b/meson.build
 +           dependencies : [gtk, gtk_layer_shell], install : false)
 diff -ruN a/wofi-v1.5.3/src/wofi-apps-context-menu.c b/src/wofi-apps-context-menu.c
 --- a/wofi-v1.5.3/src/wofi-apps-context-menu.c	1969-12-31 21:00:00.000000000 -0300
-+++ b/src/wofi-apps-context-menu.c	2026-11-17 16:46:55.623067690 -0300
-@@ -0,0 +1,592 @@
++++ b/src/wofi-apps-context-menu.c	2026-12-16 10:21:27.833832732 -0300
+@@ -0,0 +1,602 @@
 +/*
 + * Modal context menu for the customized Wofi Apps grid. The fullscreen
 + * gtk-layer-shell surface is transparent; only the custom-styled menu is visible.
@@ -61,8 +61,8 @@ diff -ruN a/wofi-v1.5.3/src/wofi-apps-context-menu.c b/src/wofi-apps-context-men
 +static GtkWidget *window;
 +static GtkWidget *fixed;
 +static GtkWidget *menu_box;
-+static Item items[3];
-+static const int item_count = 3;
++static Item items[4];
++static const int item_count = 4;
 +static gboolean finished = FALSE;
 +static gboolean cleanup_done = FALSE;
 +static gboolean hover_armed = FALSE;
@@ -81,6 +81,9 @@ diff -ruN a/wofi-v1.5.3/src/wofi-apps-context-menu.c b/src/wofi-apps-context-men
 +static gboolean have_y = FALSE;
 +static gboolean have_wofi_geometry = FALSE;
 +static gboolean allow_uninstall = FALSE;
++static gchar *favorite_desktop_id;
++static gboolean favorite_is_set = FALSE;
++static gboolean favorite_state_valid = FALSE;
 +
 +static char *runtime_path(const char *suffix) {
 +    const char *runtime = g_get_user_runtime_dir();
@@ -209,13 +212,9 @@ diff -ruN a/wofi-v1.5.3/src/wofi-apps-context-menu.c b/src/wofi-apps-context-men
 +        gint root_x = 0, root_y = 0;
 +        gtk_widget_translate_coordinates(items[i].event_box, window, 0, 0,
 +                                         &root_x, &root_y);
-+        GdkWindow *window_gdk = gtk_widget_get_window(window);
-+        gint origin_x = 0, origin_y = 0;
-+        if (window_gdk != NULL) {
-+            gdk_window_get_origin(window_gdk, &origin_x, &origin_y);
-+        }
-+        double left = origin_x + root_x;
-+        double top = origin_y + root_y;
++        /* Event and translated widget coordinates are local to this layer. */
++        double left = root_x;
++        double top = root_y;
 +        if (x >= left && x < left + alloc.width
 +                && y >= top && y < top + alloc.height) {
 +            return i;
@@ -231,13 +230,9 @@ diff -ruN a/wofi-v1.5.3/src/wofi-apps-context-menu.c b/src/wofi-apps-context-men
 +        gint root_x = 0, root_y = 0;
 +        gtk_widget_translate_coordinates(items[i].event_box, window, 0, 0,
 +                                         &root_x, &root_y);
-+        GdkWindow *window_gdk = gtk_widget_get_window(window);
-+        gint origin_x = 0, origin_y = 0;
-+        if (window_gdk != NULL) {
-+            gdk_window_get_origin(window_gdk, &origin_x, &origin_y);
-+        }
-+        double left = origin_x + root_x;
-+        double top = origin_y + root_y;
++        /* Event and translated widget coordinates are local to this layer. */
++        double left = root_x;
++        double top = root_y;
 +        if (x >= left && x < left + alloc.width
 +                && y >= top && y < top + alloc.height) {
 +            return TRUE;
@@ -304,11 +299,14 @@ diff -ruN a/wofi-v1.5.3/src/wofi-apps-context-menu.c b/src/wofi-apps-context-men
 +        return TRUE;
 +    }
 +    if (!menu_inside(event->x_root, event->y_root)) {
++        /* GDK event coordinates are layer-local; Wofi's geometry is global. */
++        double global_x = event->x_root + monitor_geometry.x;
++        double global_y = event->y_root + monitor_geometry.y;
 +        gboolean inside_wofi = have_wofi_geometry
-+            && event->x_root >= wofi_geometry.x
-+            && event->x_root < wofi_geometry.x + wofi_geometry.width
-+            && event->y_root >= wofi_geometry.y
-+            && event->y_root < wofi_geometry.y + wofi_geometry.height;
++            && global_x >= wofi_geometry.x
++            && global_x < wofi_geometry.x + wofi_geometry.width
++            && global_y >= wofi_geometry.y
++            && global_y < wofi_geometry.y + wofi_geometry.height;
 +        finish(inside_wofi ? "dismiss" : "dismiss-all");
 +    }
 +    return TRUE;
@@ -448,8 +446,8 @@ diff -ruN a/wofi-v1.5.3/src/wofi-apps-context-menu.c b/src/wofi-apps-context-men
 +    gtk_widget_get_preferred_size(menu_box, &minimum, &natural);
 +    int width = MAX(natural.width, DESKTOP_MENU_MIN_WIDTH);
 +    int height = MAX(natural.height, DESKTOP_MENU_MIN_HEIGHT);
-+    int root_x = (int) arm_x;
-+    int root_y = (int) arm_y;
++    int root_x = requested_x;
++    int root_y = requested_y;
 +    const int edge_margin = 4;
 +    if (root_x + width > monitor_geometry.x + monitor_geometry.width - edge_margin) {
 +        root_x = monitor_geometry.x + monitor_geometry.width - width - edge_margin;
@@ -465,13 +463,8 @@ diff -ruN a/wofi-v1.5.3/src/wofi-apps-context-menu.c b/src/wofi-apps-context-men
 +    }
 +    menu_root_x = root_x;
 +    menu_root_y = root_y;
-+    gint origin_x = 0, origin_y = 0;
-+    GdkWindow *gdk_window = gtk_widget_get_window(window);
-+    if (gdk_window != NULL) {
-+        gdk_window_get_origin(gdk_window, &origin_x, &origin_y);
-+    }
-+    int local_x = root_x - origin_x;
-+    int local_y = root_y - origin_y;
++    int local_x = root_x - monitor_geometry.x;
++    int local_y = root_y - monitor_geometry.y;
 +    gtk_fixed_move(GTK_FIXED(fixed), menu_box, local_x, local_y);
 +    gtk_widget_set_size_request(menu_box, width, height);
 +}
@@ -546,15 +539,30 @@ diff -ruN a/wofi-v1.5.3/src/wofi-apps-context-menu.c b/src/wofi-apps-context-men
 +    atexit(cleanup_state);
 +    write_opening_state();
 +
++    const char *favorite_state = NULL;
 +    for (int i = 1; i < argc; ++i) {
 +        if (strcmp(argv[i], "--allow-uninstall") == 0) {
 +            allow_uninstall = TRUE;
++        } else if (strcmp(argv[i], "--desktop-id") == 0 && i + 1 < argc) {
++            g_free(favorite_desktop_id);
++            favorite_desktop_id = g_strdup(argv[++i]);
++        } else if (strcmp(argv[i], "--favorite-state") == 0 && i + 1 < argc) {
++            favorite_state = argv[++i];
 +        }
 +    }
 +
++    favorite_state_valid = favorite_desktop_id != NULL
++        && *favorite_desktop_id != '\0'
++        && (g_strcmp0(favorite_state, "yes") == 0
++            || g_strcmp0(favorite_state, "no") == 0);
++    favorite_is_set = g_strcmp0(favorite_state, "yes") == 0;
 +    items[0] = (Item){"Abrir", "open", NULL, NULL, TRUE};
-+    items[1] = (Item){"Añadir al escritorio", "add", NULL, NULL, TRUE};
-+    items[2] = (Item){"Desinstalar", "uninstall", NULL, NULL, allow_uninstall};
++    items[1] = (Item){
++        favorite_is_set ? "Quitar de favoritas" : "Añadir a favoritas",
++        "favorite", NULL, NULL, favorite_state_valid
++    };
++    items[2] = (Item){"Añadir al escritorio", "add", NULL, NULL, TRUE};
++    items[3] = (Item){"Desinstalar", "uninstall", NULL, NULL, allow_uninstall};
 +
 +    GdkDisplay *display = gdk_display_get_default();
 +    GdkMonitor *monitor = gdk_display_get_monitor_at_point(display, requested_x, requested_y);
@@ -563,8 +571,8 @@ diff -ruN a/wofi-v1.5.3/src/wofi-apps-context-menu.c b/src/wofi-apps-context-men
 +        return 1;
 +    }
 +    gdk_monitor_get_geometry(monitor, &monitor_geometry);
-+    arm_x = requested_x;
-+    arm_y = requested_y;
++    arm_x = requested_x - monitor_geometry.x;
++    arm_y = requested_y - monitor_geometry.y;
 +    window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
 +    gtk_window_set_decorated(GTK_WINDOW(window), FALSE);
 +    gtk_window_set_resizable(GTK_WINDOW(window), FALSE);
@@ -620,11 +628,13 @@ diff -ruN a/wofi-v1.5.3/src/wofi-apps-context-menu.c b/src/wofi-apps-context-men
 +    state_path = NULL;
 +    g_free(dismissed_path);
 +    dismissed_path = NULL;
++    g_free(favorite_desktop_id);
++    favorite_desktop_id = NULL;
 +    return 0;
 +}
 diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 --- a/wofi-v1.5.3/src/wofi.c	2026-01-06 03:20:21.000000000 -0300
-+++ b/src/wofi.c	2026-11-17 16:35:10.352253123 -0300
++++ b/src/wofi.c	2026-12-16 10:22:54.503592537 -0300
 @@ -16,10 +16,12 @@
   */
  
@@ -650,7 +660,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +#define APPS_GRID_SCROLL_HEIGHT (APPS_GRID_CELL_HEIGHT * APPS_GRID_VISIBLE_APP_ROWS)
 +#define APPS_GRID_RECENT_TITLE_HEIGHT 33
 +#define APPS_GRID_APPS_TITLE_HEIGHT (APPS_GRID_CELL_HEIGHT - APPS_GRID_RECENT_TITLE_HEIGHT)
-+#define APPS_GRID_HEADER_HEIGHT (2 * APPS_GRID_CELL_HEIGHT)
++#define APPS_GRID_HEADER_HEIGHT (3 * APPS_GRID_CELL_HEIGHT + APPS_GRID_RECENT_TITLE_HEIGHT)
 +#define APPS_GRID_VISIBLE_APP_ROWS 3
 +#define APPS_GRID_WINDOW_HEIGHT (APPS_GRID_SEARCH_AND_FRAME_HEIGHT + APPS_GRID_HEADER_HEIGHT + APPS_GRID_CELL_HEIGHT * APPS_GRID_VISIBLE_APP_ROWS)
 +/* GTK's layer-shell surface includes 2px of implicit vertical window padding. */
@@ -663,12 +673,12 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  static char* x, *y;
  static struct zwlr_layer_shell_v1* shell = NULL;
 -static GtkWidget* window, *outer_box, *scroll, *entry, *inner_box, *previous_selection = NULL;
-+static GtkWidget* window, *outer_box, *scroll, *entry, *inner_box, *recent_box, *previous_selection = NULL;
-+static GtkWidget* recent_title = NULL, *apps_title = NULL;
++static GtkWidget* window, *outer_box, *scroll, *entry, *inner_box, *recent_box, *favorites_box, *previous_selection = NULL;
++static GtkWidget* recent_title = NULL, *favorites_title = NULL, *apps_title = NULL;
  static gchar* filter = NULL;
  static char* mode = NULL;
  static bool allow_images, allow_markup;
-@@ -115,6 +131,179 @@
+@@ -115,6 +131,247 @@
  static bool single_click = false;
  static bool hide_search = false;
  static char* stylesheet = NULL;
@@ -680,12 +690,15 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +static gint grid_pointer_x = -1;
 +static gint grid_pointer_y = -1;
 +static gboolean apps_grid_has_recent = FALSE;
++static gboolean apps_grid_has_favorites = FALSE;
 +static gboolean grid_adjustment_changing = FALSE;
 +static gdouble grid_smooth_scroll = 0.0;
 +static gboolean apps_context_menu_active = FALSE;
 +
 +#define APPS_GRID_RECENT_PREFIX "__WOFI_RECENT_ITEM__"
++#define APPS_GRID_FAVORITE_PREFIX "__WOFI_FAVORITE_ITEM__"
 +#define APPS_GRID_APP_PREFIX "__WOFI_APP_ITEM__"
++#define APPS_GRID_FAVORITES_TITLE_PREFIX "__WOFI_FAVORITES_TITLE__"
 +#define APPS_GRID_RECENT_PAD_PREFIX "__WOFI_RECENT_PAD__"
 +#define APPS_GRID_RECENT_TITLE_PREFIX "__WOFI_RECENT_TITLE__"
 +#define APPS_GRID_APPS_TITLE_PREFIX "__WOFI_APPS_TITLE__"
@@ -698,10 +711,35 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +	return value != NULL && value[0] == '1' && value[1] == '\0';
 +}
 +
++static gchar* apps_grid_decode_desktop_id(const char* encoded, size_t length) {
++	if(length == 0 || (length % 2) != 0) {
++		return NULL;
++	}
++	gchar* desktop_id = g_malloc(length / 2 + 1);
++	for(size_t i = 0; i < length; i += 2) {
++		gint high = g_ascii_xdigit_value(encoded[i]);
++		gint low = g_ascii_xdigit_value(encoded[i + 1]);
++		if(high < 0 || low < 0) {
++			g_free(desktop_id);
++			return NULL;
++		}
++		desktop_id[i / 2] = (gchar)((high << 4) | low);
++	}
++	desktop_id[length / 2] = '\0';
++	if(strlen(desktop_id) != length / 2) {
++		g_free(desktop_id);
++		return NULL;
++	}
++	return desktop_id;
++}
++
 +static const char* apps_grid_kind_for_line(char** text, char** search_text,
-+		gboolean* uninstallable) {
++		gboolean* uninstallable, gchar** desktop_id) {
 +	if(uninstallable != NULL) {
 +		*uninstallable = FALSE;
++	}
++	if(desktop_id != NULL) {
++		*desktop_id = NULL;
 +	}
 +	struct marker {
 +		const char* prefix;
@@ -709,7 +747,9 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +	};
 +	static const struct marker markers[] = {
 +		{APPS_GRID_RECENT_PREFIX, "recent-item"},
++		{APPS_GRID_FAVORITE_PREFIX, "favorite-item"},
 +		{APPS_GRID_APP_PREFIX, "app"},
++		{APPS_GRID_FAVORITES_TITLE_PREFIX, "favorites-title"},
 +		{APPS_GRID_RECENT_PAD_PREFIX, "recent-pad"},
 +		{APPS_GRID_RECENT_TITLE_PREFIX, "recent-title"},
 +		{APPS_GRID_APPS_TITLE_PREFIX, "apps-title"},
@@ -723,9 +763,16 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +				*search_text += length;
 +			}
 +			if(strcmp(markers[i].kind, "app") == 0
-+					|| strcmp(markers[i].kind, "recent-item") == 0) {
++					|| strcmp(markers[i].kind, "recent-item") == 0
++					|| strcmp(markers[i].kind, "favorite-item") == 0) {
 +				char* separator = strstr(*text, "__");
 +				if(separator != NULL) {
++					char* uninstall_marker = strstr(*text, "-u");
++					if(desktop_id != NULL && uninstall_marker != NULL
++							&& uninstall_marker < separator) {
++						*desktop_id = apps_grid_decode_desktop_id(
++							*text, (size_t)(uninstall_marker - *text));
++					}
 +					if(uninstallable != NULL
 +							&& strstr(*text, "-u1") != NULL
 +							&& strstr(*text, "-u1") < separator) {
@@ -761,6 +808,11 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +					|| strcmp(markers[i].kind, "recent-item") == 0) {
 +				apps_grid_has_recent = TRUE;
 +			}
++			if(strcmp(markers[i].kind, "favorites-title") == 0) {
++				apps_grid_has_favorites = TRUE;
++				gtk_widget_set_visible(favorites_title, filter == NULL || filter[0] == '\0');
++				gtk_widget_set_visible(favorites_box, filter == NULL || filter[0] == '\0');
++			}
 +			return kind;
 +		}
 +	}
@@ -779,7 +831,8 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +}
 +
 +static gboolean apps_grid_kind_is_app(const char* kind) {
-+	return kind != NULL && (strcmp(kind, "app") == 0 || strcmp(kind, "recent-item") == 0);
++	return kind != NULL && (strcmp(kind, "app") == 0 || strcmp(kind, "recent-item") == 0
++			|| strcmp(kind, "favorite-item") == 0);
 +}
 +
 +static GtkFlowBoxChild* first_selectable_child(void) {
@@ -796,6 +849,17 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +			}
 +		}
 +		g_list_free(recent);
++	}
++	if(apps_grid_has_favorites && favorites_box != NULL) {
++		GList* favorites = gtk_container_get_children(GTK_CONTAINER(favorites_box));
++		for(GList* node = favorites; node != NULL; node = node->next) {
++			if(gtk_widget_get_visible(GTK_WIDGET(node->data))) {
++				GtkFlowBoxChild* child = GTK_FLOW_BOX_CHILD(node->data);
++				g_list_free(favorites);
++				return child;
++			}
++		}
++		g_list_free(favorites);
 +	}
 +	GList* children = gtk_container_get_children(GTK_CONTAINER(inner_box));
 +	GtkFlowBoxChild* result = NULL;
@@ -829,6 +893,20 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +		}
 +		g_list_free(recent);
 +	}
++	if(apps_grid_has_favorites && favorites_box != NULL) {
++		GList* favorites = gtk_container_get_children(GTK_CONTAINER(favorites_box));
++		for(GList* node = favorites; node != NULL; node = node->next) {
++			if(!gtk_widget_get_visible(GTK_WIDGET(node->data))) {
++				continue;
++			}
++			if(wanted-- == 0) {
++				GtkFlowBoxChild* child = GTK_FLOW_BOX_CHILD(node->data);
++				g_list_free(favorites);
++				return child;
++			}
++		}
++		g_list_free(favorites);
++	}
 +	GList* children = gtk_container_get_children(GTK_CONTAINER(inner_box));
 +	GtkFlowBoxChild* result = NULL;
 +	for(GList* node = children; node != NULL; node = node->next) {
@@ -848,15 +926,42 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  static GdkModifierType shift_mask = GDK_SHIFT_MASK;
  static GdkModifierType ctrl_mask = GDK_CONTROL_MASK;
  static GdkModifierType alt_mask = GDK_MOD1_MASK;
-@@ -225,9 +414,21 @@
+@@ -215,6 +472,22 @@
+ 	}
+ }
+ 
++static gboolean flow_box_has_visible_children(GtkWidget* box) {
++	if(box == NULL) {
++		return FALSE;
++	}
++	GList* children = gtk_container_get_children(GTK_CONTAINER(box));
++	gboolean found = FALSE;
++	for(GList* node = children; node != NULL; node = node->next) {
++		if(gtk_widget_get_visible(GTK_WIDGET(node->data))) {
++			found = TRUE;
++			break;
++		}
++	}
++	g_list_free(children);
++	return found;
++}
++
+ static gboolean do_search(gpointer data) {
+ 	(void) data;
+ 	const gchar* new_filter = gtk_entry_get_text(GTK_ENTRY(entry));
+@@ -225,9 +498,25 @@
  		filter = strdup(new_filter);
  		gtk_flow_box_invalidate_filter(GTK_FLOW_BOX(inner_box));
  		gtk_flow_box_invalidate_sort(GTK_FLOW_BOX(inner_box));
 -		GtkFlowBoxChild* child = gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(inner_box), 0);
 +		if(apps_grid_enabled()) {
++			gtk_flow_box_invalidate_filter(GTK_FLOW_BOX(favorites_box));
 +			gboolean show_sections = new_filter[0] == '\0';
 +			gtk_widget_set_visible(recent_title, show_sections);
 +			gtk_widget_set_visible(recent_box, show_sections);
++			gtk_widget_set_visible(favorites_title, show_sections && apps_grid_has_favorites);
++			gtk_widget_set_visible(favorites_box, show_sections
++					? apps_grid_has_favorites : flow_box_has_visible_children(favorites_box));
 +			gtk_widget_set_visible(apps_title, show_sections);
 +			GtkAdjustment* adjustment = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
 +			gtk_adjustment_set_value(adjustment, 0);
@@ -871,7 +976,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  		}
  	}
  	return G_SOURCE_CONTINUE;
-@@ -364,7 +565,13 @@
+@@ -364,7 +653,13 @@
  					GtkWidget* label = gtk_label_new(data1);
  					gtk_widget_set_name(label, "text");
  					gtk_label_set_use_markup(GTK_LABEL(label), allow_markup);
@@ -886,7 +991,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  					if(line_wrap >= 0) {
  						gtk_label_set_line_wrap(GTK_LABEL(label), TRUE);
  						gtk_label_set_line_wrap_mode(GTK_LABEL(label), line_wrap);
-@@ -407,12 +614,25 @@
+@@ -407,12 +702,30 @@
  	gtk_style_context_add_class(style, "entry");
  }
  
@@ -895,8 +1000,9 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  static GtkWidget* create_label(char* mode, char* text, char* search_text, char* action) {
 -	GtkWidget* box = wofi_property_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
 +	gboolean uninstallable = FALSE;
++	gchar* desktop_id = NULL;
 +	const char* grid_kind = apps_grid_enabled()
-+		? apps_grid_kind_for_line(&text, &search_text, &uninstallable) : NULL;
++		? apps_grid_kind_for_line(&text, &search_text, &uninstallable, &desktop_id) : NULL;
 +	GtkOrientation orientation = apps_grid_enabled() ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL;
 +	gint spacing = apps_grid_enabled() ? 2 : 0;
 +	GtkWidget* box = wofi_property_box_new(orientation, spacing);
@@ -910,10 +1016,14 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +		wofi_property_box_add_property(WOFI_PROPERTY_BOX(box), "uninstallable",
 +			uninstallable ? "true" : "false");
 +	}
++	if(desktop_id != NULL) {
++		wofi_property_box_add_property(WOFI_PROPERTY_BOX(box), "desktop-id", desktop_id);
++		g_free(desktop_id);
++	}
  
  	char* nodetext = text;
  	if (pre_display_cmd != NULL) {
-@@ -511,13 +731,37 @@
+@@ -511,13 +824,37 @@
  		GtkWidget* label = gtk_label_new(text);
  		gtk_widget_set_name(label, "text");
  		gtk_label_set_use_markup(GTK_LABEL(label), allow_markup);
@@ -952,7 +1062,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  	if(parse_search) {
  		search_text = strdup(search_text);
  		if(allow_images) {
-@@ -560,6 +804,9 @@
+@@ -560,6 +897,9 @@
  static void activate_item(GtkFlowBox* flow_box, GtkFlowBoxChild* row, gpointer data) {
  	(void) flow_box;
  	(void) data;
@@ -962,7 +1072,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  	GtkWidget* box = gtk_bin_get_child(GTK_BIN(row));
  	bool primary_action = GTK_IS_EXPANDER(box);
  	if(primary_action) {
-@@ -576,6 +823,18 @@
+@@ -576,6 +916,18 @@
  }
  
  static void update_surface_size(void) {
@@ -981,7 +1091,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  	int64_t scroll_width = 0;
  	int64_t scroll_height = 0;
  	if(lines > 0) {
-@@ -632,6 +891,11 @@
+@@ -632,6 +984,11 @@
  		update_surface_size();
  		return;
  	}
@@ -993,7 +1103,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  
  	if(resize_expander) {
  		return;
-@@ -660,6 +924,514 @@
+@@ -660,6 +1017,591 @@
  	}
  }
  
@@ -1060,8 +1170,17 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +	gtk_widget_get_allocation(child, &alloc);
 +	gint x = 0, y = 0;
 +	gtk_widget_translate_coordinates(child, window, 0, 0, &x, &y);
++	/* Previous placement margins are part of GTK's preferred-size request.
++	 * Clear them before measuring so each hover starts from neutral geometry. */
++	gtk_widget_set_size_request(grid_tooltip, -1, -1);
++	gtk_widget_set_margin_start(grid_tooltip, 0);
++	gtk_widget_set_margin_top(grid_tooltip, 0);
++	gint min_width = 0, natural_width = 0, min_height = 0, natural_height = 0;
++	gtk_widget_get_preferred_width(grid_tooltip, &min_width, &natural_width);
 +	GtkRequisition req;
-+	gtk_widget_get_preferred_size(grid_tooltip, &req, NULL);
++	req.width = natural_width;
++	gtk_widget_get_preferred_height_for_width(grid_tooltip, req.width, &min_height, &natural_height);
++	req.height = natural_height;
 +	gint width = gtk_widget_get_allocated_width(window);
 +	gint height = gtk_widget_get_allocated_height(window);
 +	gint tx = x + (alloc.width - req.width) / 2;
@@ -1122,6 +1241,16 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +		if(child != NULL && g_strcmp0(apps_grid_kind_for_child(child), "recent-item") != 0) {
 +			child = NULL;
 +		}
++	}
++	if(child == NULL && favorites_box != NULL) {
++		gint favorites_x = 0, favorites_y = 0;
++		gtk_widget_get_pointer(favorites_box, &favorites_x, &favorites_y);
++		child = gtk_flow_box_get_child_at_pos(GTK_FLOW_BOX(favorites_box),
++				favorites_x, favorites_y);
++		if(child != NULL && g_strcmp0(apps_grid_kind_for_child(child), "favorite-item") != 0) {
++			child = NULL;
++		}
++		app_child = child != NULL;
 +	}
 +	if(child == NULL) {
 +		child = gtk_flow_box_get_child_at_pos(GTK_FLOW_BOX(inner_box), x, y);
@@ -1248,6 +1377,36 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +		g_free(sibling);
 +	}
 +	return g_strdup("/usr/lib/wofi-apps/wofi-apps-context-menu");
++}
++
++static char* apps_menu_script_path(void) {
++	const char* override = getenv("WOFI_APPS_MENU");
++	if(override != NULL && *override != '\0') {
++		return g_strdup(override);
++	}
++	return g_build_filename(g_get_home_dir(), ".local", "bin", "wofi-apps-menu", NULL);
++}
++
++static const char* apps_context_favorite_state(const char* desktop_id) {
++	if(desktop_id == NULL || *desktop_id == '\0') {
++		return "unknown";
++	}
++	gchar* script = apps_menu_script_path();
++	gchar* argv[] = {script, "--favorite-state", (gchar*) desktop_id, NULL};
++	gchar* output = NULL;
++	gint status = -1;
++	gboolean spawned = g_spawn_sync(NULL, argv, NULL, G_SPAWN_DEFAULT,
++			NULL, NULL, &output, NULL, &status, NULL);
++	g_free(script);
++	const char* state = "unknown";
++	if(spawned && WIFEXITED(status) && WEXITSTATUS(status) == 0 && output != NULL) {
++		g_strstrip(output);
++		if(strcmp(output, "yes") == 0 || strcmp(output, "no") == 0) {
++			state = strcmp(output, "yes") == 0 ? "yes" : "no";
++		}
++	}
++	g_free(output);
++	return state;
 +}
 +
 +static void apps_context_write_opening_state(const char* state_path) {
@@ -1379,9 +1538,11 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +	}
 +	const char* mode_property = wofi_property_box_get_property(WOFI_PROPERTY_BOX(app_box), "mode");
 +	const char* action_property = wofi_property_box_get_property(WOFI_PROPERTY_BOX(app_box), "action");
++	const char* desktop_id = wofi_property_box_get_property(WOFI_PROPERTY_BOX(app_box), "desktop-id");
 +	if(mode_property == NULL || action_property == NULL) {
 +		return TRUE;
 +	}
++	const char* favorite_state = apps_context_favorite_state(desktop_id);
 +	gchar* selected_mode = g_strdup(mode_property);
 +	gchar* selected_action = g_strdup(action_property);
 +
@@ -1432,7 +1593,9 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +	gchar* helper_argv[] = {helper, "--x", x_arg, "--y", y_arg,
 +		"--wofi-x", wofi_x_arg, "--wofi-y", wofi_y_arg,
 +		"--wofi-w", wofi_w_arg, "--wofi-h", wofi_h_arg,
-+		allow_uninstall ? "--allow-uninstall" : "--disable-uninstall", NULL};
++		allow_uninstall ? "--allow-uninstall" : "--disable-uninstall",
++		"--desktop-id", (gchar*) (desktop_id != NULL ? desktop_id : ""),
++		"--favorite-state", (gchar*) favorite_state, NULL};
 +	gchar* helper_output = NULL;
 +	GError* error = NULL;
 +	gint helper_status = -1;
@@ -1459,6 +1622,30 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +			g_free(state_path);
 +			g_free(dismissed_path);
 +			execute_action(selected_mode, selected_action);
++		} else if(strcmp(helper_output, "favorite") == 0) {
++			if(desktop_id != NULL && (strcmp(favorite_state, "yes") == 0
++					|| strcmp(favorite_state, "no") == 0)) {
++				gchar* script = apps_menu_script_path();
++				gchar* toggle_argv[] = {script, "--favorite-toggle",
++					(gchar*) desktop_id, NULL};
++				gint toggle_status = -1;
++				GError* toggle_error = NULL;
++				gboolean toggled = g_spawn_sync(NULL, toggle_argv, NULL, G_SPAWN_DEFAULT,
++						NULL, NULL, NULL, NULL, &toggle_status, &toggle_error);
++				g_free(script);
++				if(toggled && WIFEXITED(toggle_status) && WEXITSTATUS(toggle_status) == 0) {
++					g_free(helper_output);
++					g_free(helper);
++					g_free(state_path);
++					g_free(dismissed_path);
++					g_free(selected_mode);
++					g_free(selected_action);
++					wofi_exit(EXIT_SUCCESS);
++				}
++				fprintf(stderr, "Could not toggle Wofi Apps favorite: %s\n",
++					toggle_error != NULL ? toggle_error->message : "command failed");
++				g_clear_error(&toggle_error);
++			}
 +		} else if(strcmp(helper_output, "add") == 0) {
 +			printf(APPS_GRID_ADD_SENTINEL "%s\n", selected_action);
 +			fflush(stdout);
@@ -1508,7 +1695,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  static gboolean _insert_widget(gpointer data) {
  	struct mode* mode = data;
  	struct widget* node;
-@@ -714,19 +1486,61 @@
+@@ -714,19 +1656,66 @@
  	}
  
  	gtk_widget_set_halign(parent, content_halign);
@@ -1545,6 +1732,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +		gtk_widget_set_halign(child, GTK_ALIGN_START);
 +		gtk_widget_set_valign(child, GTK_ALIGN_START);
 +		if(grid_kind != NULL && (strcmp(grid_kind, "recent-title") == 0
++				|| strcmp(grid_kind, "favorites-title") == 0
 +				|| strcmp(grid_kind, "apps-title") == 0)) {
 +			gtk_widget_set_can_focus(child, FALSE);
 +		}
@@ -1554,9 +1742,13 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  	gtk_widget_show_all(child);
 -	gtk_container_add(GTK_CONTAINER(inner_box), child);
 +	GtkWidget* target_box = inner_box;
-+	if(apps_grid_enabled() && WOFI_IS_PROPERTY_BOX(parent)
-+			&& g_strcmp0(wofi_property_box_get_property(WOFI_PROPERTY_BOX(parent), "grid-kind"), "recent-item") == 0) {
-+		target_box = recent_box;
++	if(apps_grid_enabled() && WOFI_IS_PROPERTY_BOX(parent)) {
++		const char* kind = wofi_property_box_get_property(WOFI_PROPERTY_BOX(parent), "grid-kind");
++		if(g_strcmp0(kind, "recent-item") == 0) {
++			target_box = recent_box;
++		} else if(g_strcmp0(kind, "favorite-item") == 0) {
++			target_box = favorites_box;
++		}
 +	}
 +	gtk_container_add(GTK_CONTAINER(target_box), child);
  	++line_count;
@@ -1574,7 +1766,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  	}
  
  	if(GTK_IS_EXPANDER(parent)) {
-@@ -1057,6 +1871,14 @@
+@@ -1057,6 +2046,14 @@
  		flag_box(GTK_BOX(previous_selection), GTK_STATE_FLAG_NORMAL);
  	}
  	GList* selected_children = gtk_flow_box_get_selected_children(flow_box);
@@ -1589,7 +1781,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  	GtkWidget* box = gtk_bin_get_child(GTK_BIN(selected_children->data));
  	g_list_free(selected_children);
  	if(GTK_IS_EXPANDER(box)) {
-@@ -1069,8 +1891,20 @@
+@@ -1069,8 +2066,20 @@
  
  static void activate_search(GtkEntry* entry, gpointer data) {
  	(void) data;
@@ -1612,7 +1804,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  	if(mode != NULL && (exec_search || child == NULL || !is_visible)) {
  		execute_action(mode, gtk_entry_get_text(entry));
  	} else if(child != NULL) {
-@@ -1117,7 +1951,22 @@
+@@ -1117,7 +2126,25 @@
  
  static gboolean do_filter(GtkFlowBoxChild* row, gpointer data) {
  	(void) data;
@@ -1621,7 +1813,10 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +	if(apps_grid_enabled()) {
 +		const char* kind = apps_grid_kind_for_child(row);
 +		gboolean searching = filter != NULL && filter[0] != '\0';
-+		if(kind != NULL && (g_str_has_prefix(kind, "header-")
++		if(kind != NULL && strcmp(kind, "favorites-title") == 0) {
++			/* This sentinel drives the fixed section header; never render it as a cell. */
++			ret = FALSE;
++		} else if(kind != NULL && (g_str_has_prefix(kind, "header-")
 +				|| strcmp(kind, "recent-title") == 0 || strcmp(kind, "apps-title") == 0
 +				|| strcmp(kind, "recent-pad") == 0)) {
 +			ret = !searching;
@@ -1636,7 +1831,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  
  	do_resize_surface_after_filter(row, ret);
  
-@@ -1167,9 +2016,88 @@
+@@ -1167,9 +2194,88 @@
  }
  
  static void select_idx(gint idx) {
@@ -1727,7 +1922,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  }
  
  static GdkModifierType get_mask_from_keystate(guint state) {
-@@ -1220,7 +2148,7 @@
+@@ -1220,7 +2326,7 @@
  	user_moved = true;
  	if(outer_orientation == GTK_ORIENTATION_VERTICAL) {
  		if(gtk_widget_has_focus(entry) || gtk_widget_has_focus(scroll)) {
@@ -1736,7 +1931,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  			return;
  		}
  	}
-@@ -1246,7 +2174,7 @@
+@@ -1246,7 +2352,7 @@
  static void move_forward(void) {
  	user_moved = true;
  	if(gtk_widget_has_focus(entry) || gtk_widget_has_focus(scroll)) {
@@ -1745,7 +1940,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  		return;
  	}
  
-@@ -1267,6 +2195,10 @@
+@@ -1267,6 +2373,10 @@
  }
  
  static void move_pgup(void) {
@@ -1756,7 +1951,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  	uint64_t lines = height / max_height;
  	for(size_t count = 0; count < lines; ++count) {
  		move_up();
-@@ -1274,6 +2206,10 @@
+@@ -1274,6 +2384,10 @@
  }
  
  static void move_pgdn(void) {
@@ -1767,7 +1962,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  	uint64_t lines = height / max_height;
  	for(size_t count = 0; count < lines; ++count) {
  		move_down();
-@@ -1870,6 +2806,10 @@
+@@ -1870,6 +2984,10 @@
  	pre_display_cmd = map_get(config, "pre_display_cmd");
  	pre_display_exec = strcmp(config_get(config, "pre_display_exec", "false"), "true") == 0;
  	single_click = strcmp(config_get(config, "single_click", "false"), "true") == 0;
@@ -1778,7 +1973,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  	stylesheet = config_get(config, "style", NULL);
  
  	keys = map_init_void();
-@@ -1963,10 +2903,29 @@
+@@ -1963,10 +3081,29 @@
  	if(lines > 0) {
  		height = 1;
  	}
@@ -1808,7 +2003,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  	gtk_window_set_default_size(GTK_WINDOW(window), width, height);
  	gtk_window_resize(GTK_WINDOW(window), width, height);
  	gtk_window_set_resizable(GTK_WINDOW(window), FALSE);
-@@ -2062,7 +3021,41 @@
+@@ -2062,7 +3199,41 @@
  
  	outer_box = gtk_box_new(outer_orientation, 0);
  	gtk_widget_set_name(outer_box, "outer-box");
@@ -1851,7 +2046,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  
  	bool use_search_box = strcmp(config_get(config, "use_search_box", "true"), "true") == 0;
  	if(use_search_box) {
-@@ -2076,6 +3069,30 @@
+@@ -2076,6 +3247,50 @@
  	gtk_widget_set_name(entry, "input");
  	gtk_entry_set_placeholder_text(GTK_ENTRY(entry), prompt);
  	gtk_container_add(GTK_CONTAINER(outer_box), entry);
@@ -1862,6 +2057,26 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +		gtk_widget_set_size_request(recent_title, -1, APPS_GRID_RECENT_TITLE_HEIGHT);
 +		gtk_widget_set_valign(recent_title, GTK_ALIGN_START);
 +		/* Added to the shared scroll content below, after it is created. */
++
++		favorites_title = gtk_label_new("Favoritas");
++		gtk_widget_set_name(favorites_title, "apps-section-heading");
++		gtk_label_set_xalign(GTK_LABEL(favorites_title), 0);
++		gtk_widget_set_size_request(favorites_title, -1, APPS_GRID_RECENT_TITLE_HEIGHT);
++		gtk_widget_set_valign(favorites_title, GTK_ALIGN_START);
++		gtk_widget_set_no_show_all(favorites_title, TRUE);
++		gtk_widget_set_visible(favorites_title, FALSE);
++
++		favorites_box = gtk_flow_box_new();
++		gtk_widget_set_name(favorites_box, "favorites-box");
++		gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(favorites_box), TRUE);
++		gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(favorites_box), GTK_SELECTION_BROWSE);
++		gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(favorites_box), columns);
++		gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(favorites_box), columns);
++		gtk_orientable_set_orientation(GTK_ORIENTABLE(favorites_box), GTK_ORIENTATION_HORIZONTAL);
++		gtk_widget_set_size_request(favorites_box, -1, APPS_GRID_CELL_HEIGHT);
++		gtk_widget_set_valign(favorites_box, GTK_ALIGN_START);
++		gtk_widget_set_no_show_all(favorites_box, TRUE);
++		gtk_widget_set_visible(favorites_box, FALSE);
 +
 +		recent_box = gtk_flow_box_new();
 +		gtk_widget_set_name(recent_box, "recent-box");
@@ -1882,7 +2097,7 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
  
  	if(search != NULL) {
  		gtk_entry_set_text(GTK_ENTRY(entry), search);
-@@ -2088,23 +3105,52 @@
+@@ -2088,31 +3303,98 @@
  
  	scroll = gtk_scrolled_window_new(NULL, NULL);
  	gtk_widget_set_name(scroll, "scroll");
@@ -1932,12 +2147,18 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +	if(apps_grid_enabled()) {
 +		gtk_container_add(GTK_CONTAINER(wrapper_box), recent_title);
 +		gtk_container_add(GTK_CONTAINER(wrapper_box), recent_box);
++		gtk_container_add(GTK_CONTAINER(wrapper_box), favorites_title);
++		gtk_container_add(GTK_CONTAINER(wrapper_box), favorites_box);
 +		gtk_container_add(GTK_CONTAINER(wrapper_box), apps_title);
 +	}
  	gtk_container_add(GTK_CONTAINER(wrapper_box), inner_box);
  	gtk_container_add(GTK_CONTAINER(scroll), wrapper_box);
  
-@@ -2113,6 +3159,31 @@
+ 	gtk_flow_box_set_filter_func(GTK_FLOW_BOX(inner_box), do_filter, NULL, NULL);
+ 	gtk_flow_box_set_sort_func(GTK_FLOW_BOX(inner_box), do_sort, NULL, NULL);
++	if(apps_grid_enabled()) {
++		gtk_flow_box_set_filter_func(GTK_FLOW_BOX(favorites_box), do_filter, NULL, NULL);
++	}
  
  	g_signal_connect(inner_box, "child-activated", G_CALLBACK(activate_item), NULL);
  	g_signal_connect(inner_box, "selected-children-changed", G_CALLBACK(select_item), NULL);
@@ -1945,12 +2166,18 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +		gtk_flow_box_set_activate_on_single_click(GTK_FLOW_BOX(recent_box), single_click);
 +		g_signal_connect(recent_box, "child-activated", G_CALLBACK(activate_item), NULL);
 +		g_signal_connect(recent_box, "selected-children-changed", G_CALLBACK(select_item), NULL);
++		gtk_flow_box_set_activate_on_single_click(GTK_FLOW_BOX(favorites_box), single_click);
++		g_signal_connect(favorites_box, "child-activated", G_CALLBACK(activate_item), NULL);
++		g_signal_connect(favorites_box, "selected-children-changed", G_CALLBACK(select_item), NULL);
 +		gtk_widget_add_events(inner_box, GDK_BUTTON_PRESS_MASK);
 +		gtk_widget_add_events(recent_box, GDK_BUTTON_PRESS_MASK);
++		gtk_widget_add_events(favorites_box, GDK_BUTTON_PRESS_MASK);
 +		g_signal_connect(inner_box, "button-press-event", G_CALLBACK(apps_context_button_press), NULL);
 +		g_signal_connect(recent_box, "button-press-event", G_CALLBACK(apps_context_button_press), NULL);
++		g_signal_connect(favorites_box, "button-press-event", G_CALLBACK(apps_context_button_press), NULL);
 +		gtk_widget_add_events(inner_box, GDK_POINTER_MOTION_MASK | GDK_LEAVE_NOTIFY_MASK);
 +		gtk_widget_add_events(recent_box, GDK_POINTER_MOTION_MASK | GDK_LEAVE_NOTIFY_MASK);
++		gtk_widget_add_events(favorites_box, GDK_POINTER_MOTION_MASK | GDK_LEAVE_NOTIFY_MASK);
 +		gtk_widget_add_events(scroll, GDK_SCROLL_MASK);
 +		GtkAdjustment* adjustment = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
 +		g_signal_connect(adjustment, "value-changed", G_CALLBACK(grid_adjustment_changed), NULL);
@@ -1959,6 +2186,8 @@ diff -ruN a/wofi-v1.5.3/src/wofi.c b/src/wofi.c
 +		g_signal_connect(inner_box, "leave-notify-event", G_CALLBACK(grid_leave), NULL);
 +		g_signal_connect(recent_box, "motion-notify-event", G_CALLBACK(recent_grid_motion), NULL);
 +		g_signal_connect(recent_box, "leave-notify-event", G_CALLBACK(grid_leave), NULL);
++		g_signal_connect(favorites_box, "motion-notify-event", G_CALLBACK(recent_grid_motion), NULL);
++		g_signal_connect(favorites_box, "leave-notify-event", G_CALLBACK(grid_leave), NULL);
 +		gtk_widget_add_events(window, GDK_POINTER_MOTION_MASK | GDK_LEAVE_NOTIFY_MASK);
 +		g_signal_connect(window, "motion-notify-event", G_CALLBACK(grid_motion), NULL);
 +		g_signal_connect(window, "leave-notify-event", G_CALLBACK(grid_leave), NULL);

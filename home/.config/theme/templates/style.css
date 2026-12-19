@@ -2,7 +2,7 @@
 @import "taskbar-icons.css";
 
 * {
-    font-family: "{{fallback:waybar.font,ui.font}}", "FreeSans", sans-serif;
+    font-family: "{{fallback:waybar.font,shell.font}}", "FreeSans", sans-serif;
     font-size: 13px;
     transition: background-color .2s ease-out;
 }
@@ -34,9 +34,9 @@ window#waybar {
     padding: 0;
 }
 .modules-left > widget > box#left {
-    background: alpha(@crust, {{fallback:waybar.alpha,ui.alpha_window}});
+    background: alpha(@crust, {{fallback:waybar.alpha,shell.alpha_window}});
     border: {{ui.border_width_px}}px solid {{waybar-border-color:waybar.border_enabled,waybar.border_alpha,ui.alpha_border}};
-    border-radius: {{fallback:waybar.radius_px,ui.radius_panel_px}}px;
+    border-radius: {{fallback:waybar.radius_px,shell.radius_panel_px}}px;
     padding: 0 4px;
     margin: 0 10px 0 0;
 }
@@ -86,6 +86,8 @@ window#waybar {
 
 #custom-launcher { color: @lavender; }
 #custom-power { color: @peach; }
+/* Optical centering: the ⏻ glyph sits ~3px high; 4px top padding lowers it. */
+#custom-power { padding-top: 4px; }
 
 #workspaces,
 #group-status,
@@ -100,9 +102,9 @@ window#waybar {
 .modules-right > widget > box#network,
 .modules-right > widget > box#volume,
 .modules-right > widget > box#system {
-    background: alpha(@crust, {{fallback:waybar.status_alpha,ui.alpha_window}});
+    background: alpha(@crust, {{fallback:waybar.status_alpha,shell.alpha_window}});
     border: {{ui.border_width_px}}px solid {{waybar-border-color:waybar.border_enabled,waybar.status_border_alpha,ui.alpha_border}};
-    border-radius: {{fallback:waybar.radius_px,ui.radius_panel_px}}px;
+    border-radius: {{fallback:waybar.radius_px,shell.radius_panel_px}}px;
     padding: 0 6px;
 }
 .modules-right > widget > box#network {
@@ -131,6 +133,41 @@ box#system label#custom-power {
 }
 #clock { color: @peach; }
 #tray { padding: 0 5px; }
+
+/* StatusNotifier context menus are GtkMenu popups attached to the tray item. */
+#tray menu,
+#tray menu menu {
+    color: {{color.text}};
+    background-color: {{rgba-css:shell.background,shell.alpha_window}};
+    background-image: none;
+    border: none;
+    border-radius: {{context_menu.radius_menu_px}}px;
+    padding: 4px;
+    box-shadow: none;
+}
+#tray menu menuitem {
+    color: {{color.text}};
+    font-family: "{{shell.font}}";
+    font-size: {{shell.font_size_apps_px}}px;
+    padding: 5px 9px;
+    border: none;
+    border-radius: {{context_menu.radius_item_px}}px;
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+}
+#tray menu menuitem:hover {
+    color: {{color.text}};
+    background-color: {{rgba-css:derived.shell_accent.hover,context_menu.hover_alpha}};
+    background-image: none;
+    border: none;
+}
+#tray menu menuitem:disabled {
+    color: {{color.muted}};
+    background-color: transparent;
+    background-image: none;
+}
+#tray menu menuitem image { color: {{color.text}}; }
 
 #custom-launcher:hover,
 #custom-power:hover,
@@ -175,6 +212,12 @@ box#system label#custom-power {
 #custom-workspace-5.active {
     color: @lavender;
     background: @surface1;
+}
+#custom-workspace-1.other-monitor, #custom-workspace-2.other-monitor,
+#custom-workspace-3.other-monitor, #custom-workspace-4.other-monitor,
+#custom-workspace-5.other-monitor {
+    color: @subtext0;
+    opacity: 0.55;
 }
 #custom-workspace-current:hover,
 #custom-workspace-1:hover, #custom-workspace-2:hover,
@@ -242,7 +285,7 @@ box#system label#custom-power {
 #custom-win1.capsule-slot, #custom-win2.capsule-slot,
 #custom-win3.capsule-slot, #custom-win4.capsule-slot,
 #custom-win5.capsule-slot, #custom-win6.capsule-slot {
-    background-color: alpha(@crust, {{fallback:waybar.alpha,ui.alpha_window}});
+    background-color: alpha(@crust, {{fallback:waybar.alpha,shell.alpha_window}});
     border: none;
     border-top: {{ui.border_width_px}}px solid {{waybar-border-color:waybar.border_enabled,waybar.border_alpha,ui.alpha_border}};
     border-bottom: {{ui.border_width_px}}px solid {{waybar-border-color:waybar.border_enabled,waybar.border_alpha,ui.alpha_border}};
@@ -256,7 +299,7 @@ box#system label#custom-power {
 #custom-win3.capsule-first, #custom-win4.capsule-first,
 #custom-win5.capsule-first, #custom-win6.capsule-first {
     border-left: {{ui.border_width_px}}px solid {{waybar-border-color:waybar.border_enabled,waybar.border_alpha,ui.alpha_border}};
-    border-radius: {{fallback:waybar.radius_px,ui.radius_panel_px}}px 0 0 {{fallback:waybar.radius_px,ui.radius_panel_px}}px;
+    border-radius: {{fallback:waybar.radius_px,shell.radius_panel_px}}px 0 0 {{fallback:waybar.radius_px,shell.radius_panel_px}}px;
     padding-left: 11px;
     padding-right: 5px;
 }
@@ -265,7 +308,7 @@ box#system label#custom-power {
 #custom-win3.capsule-last, #custom-win4.capsule-last,
 #custom-win5.capsule-last, #custom-win6.capsule-last {
     border-right: {{ui.border_width_px}}px solid {{waybar-border-color:waybar.border_enabled,waybar.border_alpha,ui.alpha_border}};
-    border-radius: 0 {{fallback:waybar.radius_px,ui.radius_panel_px}}px {{fallback:waybar.radius_px,ui.radius_panel_px}}px 0;
+    border-radius: 0 {{fallback:waybar.radius_px,shell.radius_panel_px}}px {{fallback:waybar.radius_px,shell.radius_panel_px}}px 0;
     padding-left: 9px;
     padding-right: 11px;
 }
@@ -275,7 +318,7 @@ box#system label#custom-power {
 #custom-win5.capsule-single, #custom-win6.capsule-single {
     border-left: {{ui.border_width_px}}px solid {{waybar-border-color:waybar.border_enabled,waybar.border_alpha,ui.alpha_border}};
     border-right: {{ui.border_width_px}}px solid {{waybar-border-color:waybar.border_enabled,waybar.border_alpha,ui.alpha_border}};
-    border-radius: {{fallback:waybar.radius_px,ui.radius_panel_px}}px;
+    border-radius: {{fallback:waybar.radius_px,shell.radius_panel_px}}px;
     padding-left: 11px;
     padding-right: 11px;
 }
@@ -355,7 +398,7 @@ label#pulseaudio {
 #custom-spotify-play,
 #custom-spotify-next,
 #custom-spotify-mute {
-    background: alpha(@crust, {{fallback:waybar.status_alpha,ui.alpha_window}});
+    background: alpha(@crust, {{fallback:waybar.status_alpha,shell.alpha_window}});
     border: none;
     border-top: {{ui.border_width_px}}px solid {{waybar-border-color:waybar.border_enabled,waybar.status_border_alpha,ui.alpha_border}};
     border-bottom: {{ui.border_width_px}}px solid {{waybar-border-color:waybar.border_enabled,waybar.status_border_alpha,ui.alpha_border}};
@@ -363,12 +406,12 @@ label#pulseaudio {
 }
 #custom-spotify-info:first-child {
     border-left: {{ui.border_width_px}}px solid {{waybar-border-color:waybar.border_enabled,waybar.status_border_alpha,ui.alpha_border}};
-    border-radius: {{fallback:waybar.radius_px,ui.radius_panel_px}}px 0 0 {{fallback:waybar.radius_px,ui.radius_panel_px}}px;
+    border-radius: {{fallback:waybar.radius_px,shell.radius_panel_px}}px 0 0 {{fallback:waybar.radius_px,shell.radius_panel_px}}px;
     padding-left: 11px;
 }
 #custom-spotify-mute:last-child {
     border-right: {{ui.border_width_px}}px solid {{waybar-border-color:waybar.border_enabled,waybar.status_border_alpha,ui.alpha_border}};
-    border-radius: 0 {{fallback:waybar.radius_px,ui.radius_panel_px}}px {{fallback:waybar.radius_px,ui.radius_panel_px}}px 0;
+    border-radius: 0 {{fallback:waybar.radius_px,shell.radius_panel_px}}px {{fallback:waybar.radius_px,shell.radius_panel_px}}px 0;
     padding-right: 11px;
 }
 
@@ -388,10 +431,10 @@ label#pulseaudio {
 #custom-spotify-info:selected,
 #custom-spotify-info.active {
     color: @green;
-    background: alpha(@crust, {{fallback:waybar.status_alpha,ui.alpha_window}});
+    background: alpha(@crust, {{fallback:waybar.status_alpha,shell.alpha_window}});
 }
 #custom-spotify-mute:hover {
-    border-radius: 0 {{fallback:waybar.radius_px,ui.radius_panel_px}}px {{fallback:waybar.radius_px,ui.radius_panel_px}}px 0;
+    border-radius: 0 {{fallback:waybar.radius_px,shell.radius_panel_px}}px {{fallback:waybar.radius_px,shell.radius_panel_px}}px 0;
 }
 #pulseaudio-slider { min-width: 82px; min-height: 0; margin: 0; padding: 0; }
 #pulseaudio-slider trough {
@@ -406,7 +449,7 @@ label#pulseaudio {
     margin: 0;
     padding: 0;
     border-radius: 5px;
-    background: @blue;
+    background: {{shell-accent-or:progress,@blue}};
 }
 #pulseaudio-slider slider {
     min-width: 8px;
@@ -415,7 +458,7 @@ label#pulseaudio {
     padding: 0;
     border: 1px solid @text;
     border-radius: 50%;
-    background: @blue;
+    background: {{shell-accent-or:progress,@blue}};
     box-shadow: none;
 }
 #language { color: @teal; padding: 0 6px; }
@@ -434,3 +477,22 @@ box#network #tray { margin-left: 2px; }
 #volume:hover .volume-drawer-hidden {
     opacity: 1;
 }
+
+/* GTK tooltips for every Waybar module. Match the shell tooltip surface used
+ * by Wofi, the power panel and the user panel, sourcing colors and alphas from
+ * theme.toml instead of GTK's default black tooltip.
+ */
+tooltip {
+    background-color: {{rgba-css:derived.shell_surfaces.waybar_tooltip,shell.alpha_tooltip}};
+    border: {{ui.border_width_px}}px solid {{rgba-css:derived.shell_surfaces.surface1,ui.alpha_border}};
+    border-radius: {{shell.radius_control_px}}px;
+    padding: 4px 8px;
+    box-shadow: none;
+}
+
+tooltip label {
+    color: {{color.text}};
+    font-family: "{{fallback:waybar.font,shell.font}}", "FreeSans", sans-serif;
+    font-size: 12px;
+}
+

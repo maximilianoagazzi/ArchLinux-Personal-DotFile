@@ -34,6 +34,7 @@ playerctl
 polkit-kde-agent
 procps-ng
 python
+python-dbus
 python-gobject
 qt6-base
 qt6-declarative
@@ -41,8 +42,6 @@ qt6-svg
 sddm
 sed
 slurp
-spotify-launcher
-steam
 ttf-cascadia-code-nerd
 util-linux
 waybar

@@ -1,3 +1,8 @@
-# No hay dependencias AUR para la configuración preparada.
-# wofi-apps-fixed-header es un paquete local, no AUR; su receta está en
-# src/wofi-apps-fixed-header/ y se construye con makepkg -si desde ese directorio.
+# Paquetes extranjeros explícitos (pacman -Qqem), clasificados por procedencia.
+# AUR: construir manualmente con makepkg; sin ayudantes de AUR.
+mpvpaper  # AUR; receta local disponible en aur/mpvpaper/PKGBUILD
+wlogout  # AUR; requiere obtener su PKGBUILD del AUR
+wlogout-debug  # subpaquete de símbolos de depuración de wlogout (opcional)
+
+# Paquete propio del repositorio; no publicado en AUR.
+wofi-apps-fixed-header  # local: src/wofi-apps-fixed-header/PKGBUILD

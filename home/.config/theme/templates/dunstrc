@@ -19,11 +19,11 @@
     horizontal_padding = 12
     text_icon_padding = 9
     frame_width = 0
-    frame_color = "{{color.surface1}}"
+    frame_color = "{{derived.shell_surfaces.surface1}}"
     gap_size = 8
     separator_color = frame
     sort = yes
-    font = {{ui.font}} {{ui.font_dunst_size_px}}
+    font = {{shell.font}} {{shell.font_size_dunst_px}}
     line_height = 0
     markup = full
     format = "<b>%s</b>\n%b"
@@ -45,34 +45,34 @@
     always_run_script = true
     title = Dunst
     class = Dunst
-    corner_radius = {{ui.radius_dunst_px}}
+    corner_radius = {{shell.radius_dunst_px}}
     corners = all
     mouse_left_click = close_current
     mouse_middle_click = do_action, close_current
     mouse_right_click = close_all
 
 [urgency_low]
-    background = "{{color.mantle}}{{hexalpha:ui.alpha_window}}"
+    background = "{{derived.shell_surfaces.mantle}}{{hexalpha:shell.alpha_window}}"
     foreground = "{{color.subtext}}"
-    frame_color = "{{color.surface1}}{{hexalpha:ui.alpha_border}}"
-    highlight = "{{derived.accent.dunst_low}}{{hexalpha:ui.alpha_window}}"
+    frame_color = "{{derived.shell_surfaces.surface1}}{{hexalpha:ui.alpha_border}}"
+    highlight = "{{derived.shell_accent.dunst_low}}{{hexalpha:ui.alpha_border}}"
     timeout = 5
     default_icon = dialog-information
 
 [urgency_normal]
-    background = "{{color.base}}{{hexalpha:ui.alpha_window}}"
+    background = "{{shell.background}}{{hexalpha:shell.alpha_window}}"
     foreground = "{{color.text}}"
-    frame_color = "{{color.accent}}{{hexalpha:ui.alpha_border_strong}}"
-    highlight = "{{derived.accent.dunst_normal}}{{hexalpha:ui.alpha_window}}"
+    frame_color = "{{derived.shell_accent.accent}}{{hexalpha:ui.alpha_border_strong}}"
+    highlight = "{{derived.shell_accent.dunst_normal}}{{hexalpha:ui.alpha_border}}"
     timeout = 8
     override_pause_level = 30
     default_icon = dialog-information
 
 [urgency_critical]
-    background = "{{color.base}}{{hexalpha:ui.alpha_window}}"
+    background = "{{shell.background}}{{hexalpha:shell.alpha_window}}"
     foreground = "{{semantic.critical_text}}"
     frame_color = "{{semantic.danger}}{{hexalpha:ui.alpha_border_strong}}"
-    highlight = "{{semantic.dunst_critical}}{{hexalpha:ui.alpha_window}}"
+    highlight = "{{semantic.dunst_critical}}{{hexalpha:ui.alpha_border}}"
     timeout = 0
     override_pause_level = 60
     default_icon = dialog-warning

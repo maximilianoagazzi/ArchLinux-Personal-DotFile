@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Editor de tema
+Comment=Configura la apariencia del tema
+Icon=theme-editor
+Exec=/home/maxi/.local/bin/theme-editor
+Terminal=false
+Categories=Settings;DesktopSettings;
+StartupNotify=true

@@ -4,3 +4,18 @@
 # Do not pass this file to `theme apply --config`; use normal `theme apply --only hyprland`.
 [profile]
 name = "phase9d-reference-only"
+
+[shell.surfaces]
+reference_background = "#211e2e"
+base_anchor = "#211e2e"
+surface0_anchor = "#313244"
+surface1_anchor = "#45475a"
+surface2_anchor = "#585b70"
+mantle_anchor = "#181825"
+crust_anchor = "#11111b"
+overlay0_anchor = "#6c7086"
+overlay1_anchor = "#7f849c"
+overlay2_anchor = "#9399b2"
+waybar_tooltip_anchor = "#1e1e2e"
+waybar_focus_window_anchor = "#211e2e"
+apps_tooltip_anchor = "#1e1e2e"

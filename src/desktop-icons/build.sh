@@ -10,9 +10,9 @@ mkdir -p build
 "$CC" -O2 -Wall -Wextra -std=c11 \
     $(pkg-config --cflags gtk+-3.0) \
     desktop-icons.c \
-    -o build/desktop-icons \
+    -o build/desktop-icons-instance \
     $(pkg-config --libs gtk+-3.0) \
     -I/usr/include/gtk-layer-shell \
     -lgtk-layer-shell
 
-printf 'Compilado: %s\n' "$(pwd)/build/desktop-icons"
+printf 'Compilado: %s\n' "$(pwd)/build/desktop-icons-instance"

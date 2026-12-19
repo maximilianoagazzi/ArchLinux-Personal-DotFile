@@ -1,0 +1,126 @@
+#!/usr/bin/python3
+"""Keep one desktop-icons instance per connected Hyprland output."""
+
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+APP = Path.home() / ".local/bin/desktop-icons-instance"
+SIGNATURE = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+SOCKET = RUNTIME / "hypr" / SIGNATURE / ".socket2.sock"
+STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
+LOGS = STATE / "desktop-icons" / "instances"
+children = {}
+stopping = False
+
+
+def outputs():
+    result = subprocess.run(
+        ["/usr/bin/hyprctl", "monitors", "-j"],
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    monitors = json.loads(result.stdout)
+    return {monitor["name"] for monitor in monitors}
+
+
+def stop_child(name):
+    process = children.pop(name, None)
+    if process is None:
+        return
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def sync_children():
+    connected = outputs()
+    for name in set(children) - connected:
+        stop_child(name)
+    for name in sorted(connected - set(children)):
+        log_path = LOGS / f"{name}.log"
+        log = log_path.open("a", encoding="utf-8")
+        children[name] = subprocess.Popen(
+            [str(APP), "--output", name],
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            close_fds=True,
+        )
+        log.close()
+    for name, process in list(children.items()):
+        if process.poll() is not None:
+            children.pop(name, None)
+            print(f"desktop-icons: {name} terminó ({process.returncode}); se reintentará",
+                  file=sys.stderr, flush=True)
+    # Retry any child that exited during startup or because its monitor changed.
+    for name in sorted(connected - set(children)):
+        log = (LOGS / f"{name}.log").open("a", encoding="utf-8")
+        children[name] = subprocess.Popen(
+            [str(APP), "--output", name],
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            close_fds=True,
+        )
+        log.close()
+
+
+def shutdown(_signum, _frame):
+    global stopping
+    stopping = True
+
+
+def main():
+    if not SIGNATURE:
+        print("desktop-icons: falta HYPRLAND_INSTANCE_SIGNATURE", file=sys.stderr)
+        return 1
+    if not APP.is_file():
+        print(f"desktop-icons: falta el binario {APP}", file=sys.stderr)
+        return 1
+    LOGS.mkdir(parents=True, exist_ok=True)
+    signal.signal(signal.SIGTERM, shutdown)
+    signal.signal(signal.SIGINT, shutdown)
+    sync_children()
+    while not stopping:
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as events:
+                events.connect(str(SOCKET))
+                events.settimeout(1)
+                while not stopping:
+                    try:
+                        message = events.recv(65536)
+                    except socket.timeout:
+                        sync_children()
+                        continue
+                    if not message:
+                        break
+                    # Reconcile on every event: this also handles output mode
+                    # changes and avoids parsing assumptions about event payloads.
+                    sync_children()
+        except OSError as error:
+            print(f"desktop-icons: socket de eventos: {error}", file=sys.stderr,
+                  flush=True)
+            for _ in range(10):
+                if stopping:
+                    break
+                time.sleep(0.2)
+    for name in list(children):
+        stop_child(name)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

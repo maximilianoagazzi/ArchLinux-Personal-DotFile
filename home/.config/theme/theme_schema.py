@@ -9,17 +9,60 @@ import re
 HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 REFERENCE_ACCENT = "#b4befe"
 REFERENCE_BASE = "#1e1e2e"
+UI_SURFACE_DEFAULTS = {
+    "reference_background": "#211e2a",
+    "control_anchor": "#313244",
+    "input_anchor": "#45475a",
+    "hover_anchor": "#45475a",
+    "pressed_anchor": "#585b70",
+    "border_anchor": "#45475a",
+    "qt_button_anchor": "#313244",
+    "qt_light_anchor": "#45475a",
+    "qt_midlight_anchor": "#313244",
+    "qt_dark_anchor": "#11111b",
+    "qt_mid_anchor": "#181825",
+    "qt_shadow_anchor": "#11111b",
+    "qt_alt_base_anchor": "#1e1e2e",
+    "qt_svg_control_anchor": "#313244",
+    "qt_svg_input_anchor": "#45475a",
+    "qt_svg_hover_anchor": "#585b70",
+    "qt_svg_mantle_anchor": "#181825",
+    "qt_svg_crust_anchor": "#11111b",
+    "qt_svg_border_anchor": "#9399b2",
+    "kv_light_anchor": "#585b70",
+    "kv_midlight_anchor": "#45475a",
+    "kv_mid_anchor": "#313244",
+    "qt_disabled_light_anchor": "#313244",
+    "kv_button_anchor": "#45475a",
+}
+SHELL_SURFACE_DEFAULTS = {
+    "reference_background": "#211e2e",
+    "base_anchor": "#211e2e",
+    "waybar_tooltip_anchor": "#1e1e2e",
+    "waybar_focus_window_anchor": "#211e2e",
+    "apps_tooltip_anchor": "#1e1e2e",
+    "surface0_anchor": "#313244",
+    "surface1_anchor": "#45475a",
+    "surface2_anchor": "#585b70",
+    "mantle_anchor": "#181825",
+    "crust_anchor": "#11111b",
+    "overlay0_anchor": "#6c7086",
+    "overlay1_anchor": "#7f849c",
+    "overlay2_anchor": "#9399b2",
+}
 
 # Legacy names remain accepted by generate.py and `theme get/set`; this registry
 # makes the canonical token (or explicitly retained adapter value) authoritative.
 LEGACY_ALIASES = {
     **{f"ui.{name}": f"ui.{name}" for name in (
         "palette", "alpha_window", "alpha_terminal", "alpha_hover", "alpha_border",
+        "gtk4_blur",
         "alpha_border_strong", "alpha_tooltip", "alpha_input", "radius_panel_px",
         "radius_dunst_px", "border_width_wofi_px", "radius_control_px",
         "radius_wofi_window_px", "radius_apps_panel_px", "radius_apps_input_px",
         "border_width_px", "font", "font_size_base_px", "font_size_apps_px",
-        "font_wofi", "font_wofi_size_px", "font_dunst_size_px",
+        "font_wofi", "font_wofi_size_px", "font_dunst_size_px", "app_background",
+        "control_bg", "muted_text", "selection", "selection_text", "hover", "border",
     )},
     "ui.colors.base": "color.base",
     "ui.colors.mantle": "color.mantle",
@@ -33,7 +76,6 @@ LEGACY_ALIASES = {
     "ui.colors.overlay0": "color.overlay0",
     "ui.colors.overlay1": "color.muted",
     "ui.colors.overlay2": "color.overlay2",
-    "ui.colors.lavender": "color.accent",
     "ui.colors.red": "semantic.danger",
     "ui.colors.yellow": "semantic.warning",
     "ui.colors.green": "semantic.success",
@@ -55,19 +97,19 @@ LEGACY_ALIASES = {
         "active_start", "active_end", "inactive", "active_alpha", "inactive_alpha",
     )},
     **{f"hyprland.{name}": f"hyprland.{name}" for name in (
-        "bar_background", "bar_alpha", "window_opacity", "bar_overrides", "border_size", "border_angle", "rounding", "rounding_power", "bar_height",
+        "bar_background", "bar_alpha", "bar_alpha_source", "bar_blur", "window_opacity", "bar_overrides", "border_size", "border_angle", "rounding", "rounding_power", "bar_height",
         "bar_part_of_window", "bar_precedence_over_border", "bar_title_enabled",
         "bar_text_size", "bar_text_font", "bar_buttons_alignment", "bar_padding",
         "bar_button_padding", "button_size",
     )},
-    "system_dialog.background": "color.dialog_background",
-    "system_dialog.text": "color.dialog_text",
+    "system_dialog.background": "system_dialog.background",
+    "system_dialog.text": "system_dialog.text",
     "system_dialog.accent": "color.dialog_accent_anchor",
     "system_dialog.surface": "color.dialog_surface",
     "system_dialog.border": "color.dialog_border_anchor",
     "system_dialog.hover": "color.dialog_hover_anchor",
     **{f"system_dialog.{name}": f"system_dialog.{name}" for name in (
-        "alpha",
+        "polkit_background", "alpha",
         "entry_alpha", "button_alpha", "radius_px", "control_radius_px", "font",
         "font_fallback", "font_size_px",
     )},
@@ -100,7 +142,7 @@ LEGACY_ALIASES = {
         "blur_enabled", "blur_size", "blur_passes",
     )},
     **{f"btop.{name}": f"btop.{name}" for name in (
-        "background",
+        "background", "cpu_box", "mem_box", "net_box", "proc_box", "div_line",
     )},
 }
 
@@ -134,6 +176,26 @@ def _raw_lookup(config: dict, dotted: str):
 
 def lookup(config: dict, dotted: str, canonical: bool = True):
     """Resolve new tokens and legacy aliases; fall back for old profiles."""
+    if dotted.startswith("derived.ui_accent."):
+        ui = config.get("ui", {})
+        accent = ui.get("accent", config.get("color", {}).get("accent", REFERENCE_ACCENT))
+        legacy_override = ui.get("colors", {}).get("lavender")
+        if isinstance(legacy_override, str) and legacy_override.lower() != "global":
+            accent = legacy_override
+        values = derive_accent_colors(accent, config)
+        role = dotted.removeprefix("derived.ui_accent.")
+        if role not in values:
+            raise KeyError(dotted)
+        return values[role]
+    if dotted.startswith("derived.shell_accent."):
+        accent = config.get("shell", {}).get(
+            "accent", config.get("color", {}).get("accent", REFERENCE_ACCENT)
+        )
+        values = derive_accent_colors(accent, config)
+        role = dotted.removeprefix("derived.shell_accent.")
+        if role not in values:
+            raise KeyError(dotted)
+        return values[role]
     if dotted.startswith("derived.accent."):
         role = dotted.removeprefix("derived.accent.")
         values = derive_accent_colors(config["color"]["accent"], config)
@@ -165,6 +227,69 @@ def lookup(config: dict, dotted: str, canonical: bool = True):
 
 
 def validate_schema(config: dict) -> None:
+    for section in ("ui", "shell"):
+        accent = config.get(section, {}).get(
+            "accent", config.get("color", {}).get("accent", REFERENCE_ACCENT)
+        )
+        if not isinstance(accent, str) or not HEX_COLOR.fullmatch(accent):
+            raise ValueError(f"{section}.accent debe ser #RRGGBB")
+    if not isinstance(config.get("ui", {}).get("gtk4_blur", True), bool):
+        raise ValueError("ui.gtk4_blur debe ser true/false")
+    surfaces = config.get("ui", {}).get("surfaces", {})
+    if not isinstance(surfaces, dict):
+        raise ValueError("ui.surfaces debe ser una tabla")
+    for key, default in UI_SURFACE_DEFAULTS.items():
+        value = surfaces.get(key, default)
+        if not isinstance(value, str) or not HEX_COLOR.fullmatch(value):
+            raise ValueError(f"ui.surfaces.{key} debe ser #RRGGBB")
+    shell_surfaces = config.get("shell", {}).get("surfaces", {})
+    if not isinstance(shell_surfaces, dict):
+        raise ValueError("shell.surfaces debe ser una tabla")
+    for key, default in SHELL_SURFACE_DEFAULTS.items():
+        value = shell_surfaces.get(key, default)
+        if not isinstance(value, str) or not HEX_COLOR.fullmatch(value):
+            raise ValueError(f"shell.surfaces.{key} debe ser #RRGGBB")
+    shell = config.get("shell", {})
+    shell_background = shell.get("background", "#1e1e2e")
+    if not isinstance(shell_background, str) or not HEX_COLOR.fullmatch(shell_background):
+        raise ValueError("shell.background debe ser #RRGGBB")
+    shell_alpha = shell.get("alpha_window", 0.90)
+    if (not isinstance(shell_alpha, (int, float)) or isinstance(shell_alpha, bool)
+            or not 0 <= shell_alpha <= 1):
+        raise ValueError("shell.alpha_window debe estar entre 0 y 1")
+    for key, default in (
+        ("alpha_input", 0.80),
+        ("alpha_hover", 0.80),
+        ("alpha_tooltip", 0.98),
+    ):
+        value = shell.get(key, default)
+        if (not isinstance(value, (int, float)) or isinstance(value, bool)
+                or not 0 <= value <= 1):
+            raise ValueError(f"shell.{key} debe estar entre 0 y 1")
+    for key in (
+        "radius_panel_px", "radius_control_px", "radius_dunst_px",
+        "radius_wofi_window_px", "radius_apps_panel_px", "radius_apps_input_px",
+        "font_size_apps_px", "font_size_dunst_px",
+    ):
+        value = shell.get(key)
+        if value is not None and (
+            not isinstance(value, (int, float)) or isinstance(value, bool)
+            or not 0 <= value <= 128
+        ):
+            raise ValueError(f"shell.{key} debe estar entre 0 y 128")
+    shell_font = shell.get("font")
+    if shell_font is not None and (
+        not isinstance(shell_font, str) or not shell_font.strip()
+    ):
+        raise ValueError("shell.font debe ser una cadena no vacía")
+    app_background = config.get("ui", {}).get("app_background")
+    if not isinstance(app_background, str) or not HEX_COLOR.fullmatch(app_background):
+        raise ValueError("ui.app_background debe ser #RRGGBB")
+    for key in ("control_bg", "muted_text", "selection", "selection_text", "hover", "border"):
+        value = config.get("ui", {}).get(key, "global")
+        if not (isinstance(value, str) and (
+                value.lower() == "global" or HEX_COLOR.fullmatch(value))):
+            raise ValueError(f"ui.{key}: use 'global' o un color #RRGGBB")
     waybar_position = config.get("waybar", {}).get("position", "top")
     if not isinstance(waybar_position, str) or waybar_position not in ("top", "bottom"):
         raise ValueError('waybar.position debe ser "top" o "bottom"')
@@ -193,22 +318,35 @@ def validate_schema(config: dict) -> None:
             value = config[section][key]
             if not isinstance(value, str) or not HEX_COLOR.fullmatch(value):
                 raise ValueError(f"{section}.{key}: color inválido; se requiere #RRGGBB")
+    for key in ("background", "text"):
+        value = config.get("system_dialog", {}).get(key)
+        if value is not None and value != "global" and (
+                not isinstance(value, str) or not HEX_COLOR.fullmatch(value)):
+            raise ValueError(f"system_dialog.{key}: use 'global' o un color #RRGGBB")
+    polkit_background = config.get("system_dialog", {}).get("polkit_background")
+    if polkit_background is not None and not (
+            isinstance(polkit_background, str) and (
+                polkit_background.lower() == "global"
+                or HEX_COLOR.fullmatch(polkit_background))):
+        raise ValueError("system_dialog.polkit_background: use 'global' o un color #RRGGBB")
     for key in ("border_size", "border_angle", "rounding", "rounding_power", "bar_height", "bar_text_size", "bar_padding", "bar_button_padding", "button_size"):
         value = config.get("hyprland", {}).get(key)
         if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value <= 128:
             raise ValueError(f"hyprland.{key}: valor fuera del rango 0–128")
-    for key in ("bar_part_of_window", "bar_precedence_over_border", "bar_title_enabled"):
-        if not isinstance(config.get("hyprland", {}).get(key), bool):
+    for key in ("bar_blur", "bar_part_of_window", "bar_precedence_over_border", "bar_title_enabled"):
+        if key in config.get("hyprland", {}) and not isinstance(config["hyprland"][key], bool):
             raise ValueError(f"hyprland.{key} debe ser true/false")
     for key in ("bar_text_font", "bar_buttons_alignment"):
         if not isinstance(config.get("hyprland", {}).get(key), str) or not config["hyprland"][key].strip():
             raise ValueError(f"hyprland.{key} debe ser una cadena no vacía")
     hyprland = config.get("hyprland", {})
-    if not isinstance(hyprland.get("bar_background"), str) or not HEX_COLOR.fullmatch(hyprland["bar_background"]):
-        raise ValueError("hyprland.bar_background debe ser #RRGGBB")
     alpha = hyprland.get("bar_alpha")
     if not isinstance(alpha, (int, float)) or isinstance(alpha, bool) or not 0 <= alpha <= 1:
         raise ValueError("hyprland.bar_alpha debe estar entre 0 y 1")
+    resolve_bar_alpha(config, hyprland.get("bar_alpha_source", "bar"))
+    if not isinstance(hyprland.get("bar_background"), str):
+        raise ValueError("hyprland.bar_background debe ser un color o rol de tema")
+    resolve_bar_color(config, hyprland["bar_background"])
     rules = hyprland.get("window_opacity")
     if not isinstance(rules, dict):
         raise ValueError("hyprland.window_opacity debe ser una tabla")
@@ -254,19 +392,22 @@ def validate_schema(config: dict) -> None:
     if not isinstance(config.get("terminal", {}).get("pad"), str) or not config["terminal"]["pad"].strip():
         raise ValueError("terminal.pad debe ser una cadena no vacía")
     btop = config.get("btop", {})
-    btop_keys = ("background",)
-    missing_btop = [key for key in btop_keys if key not in btop]
+    btop_color_keys = ("cpu_box", "mem_box", "net_box", "proc_box", "div_line")
+    btop_keys = ("background", *btop_color_keys)
+    missing_btop = [key for key in ("background",) if key not in btop]
     if missing_btop:
         raise ValueError(f"faltan variables [btop]: {', '.join(missing_btop)}")
     unknown_btop = set(btop) - set(btop_keys)
     if unknown_btop:
         raise ValueError(f"variables desconocidas [btop]: {', '.join(sorted(unknown_btop))}")
     for key in btop_keys:
-        value = btop[key]
+        value = btop.get(key, "global")
         if key == "background" and value == "":
             continue
+        if key in btop_color_keys and isinstance(value, str) and value.lower() == "global":
+            continue
         if not isinstance(value, str) or not HEX_COLOR.fullmatch(value):
-            suffix = " o vacío" if key == "background" else ""
+            suffix = " o vacío" if key == "background" else " o 'global'" if key in btop_color_keys else ""
             raise ValueError(f"btop.{key}: se requiere #RRGGBB{suffix}")
     for key in ("icon_poweroff", "icon_reboot", "icon_sleep", "icon_logout"):
         value = config.get("power_panel", {}).get(key)
@@ -317,8 +458,48 @@ def normalize_color(value: str) -> str:
     return "#" + "".join(f"{channel:02x}" for channel in parse_color(value))
 
 
+def bar_window_opacity(config: dict, name: str, override: dict) -> float:
+    """Find the Hyprland window-opacity rule that also multiplies the bar.
+
+    Hyprland applies a window's ``opacity`` rule to its decorations, including
+    the hyprbars title bar. The generator therefore needs the rule's value to
+    pre-divide the configured bar alpha.
+    """
+    rules = config.get("hyprland", {}).get("window_opacity", {})
+    if not isinstance(rules, dict):
+        return 1.0
+    explicit = override.get("opacity_rule")
+    if explicit is not None:
+        if not isinstance(explicit, str) or explicit not in rules:
+            raise ValueError(
+                f"hyprland.bar_overrides.{name}.opacity_rule debe ser una clave "
+                "de hyprland.window_opacity"
+            )
+        opacity = rules[explicit]
+    else:
+        normalized = name.replace("_", "-")
+        matches = []
+        for rule_name, rule_alpha in rules.items():
+            remainder = rule_name.removeprefix("transparency-").removeprefix("kde-")
+            if remainder == normalized or remainder.startswith(normalized + "-"):
+                matches.append((rule_name, rule_alpha))
+        if len(matches) > 1:
+            raise ValueError(
+                f"hyprland.bar_overrides.{name}: más de una regla de opacidad "
+                f"coincide ({', '.join(rule for rule, _ in matches)}); "
+                "definí opacity_rule explícitamente"
+            )
+        if not matches:
+            return 1.0
+        opacity = matches[0][1]
+    if (not isinstance(opacity, (int, float)) or isinstance(opacity, bool)
+            or not 0 <= opacity <= 1):
+        raise ValueError(f"hyprland.window_opacity de {name}: alpha inválido")
+    return float(opacity)
+
+
 def bar_override_values(config: dict, name: str, override: dict) -> dict:
-    """Resolve a per-app RGB bar color, leaving opacity global."""
+    """Resolve a per-app RGB bar color, compensating window opacity."""
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", name):
         raise ValueError(f"hyprland.bar_overrides: nombre inválido {name!r}")
     if not isinstance(override, dict):
@@ -337,19 +518,16 @@ def bar_override_values(config: dict, name: str, override: dict) -> dict:
         raise ValueError(f"hyprland.bar_overrides.{name}.bar_background es obligatorio")
     background_value = override["bar_background"]
     background = resolve_bar_color(config, background_value)
-    alpha_source = override.get("alpha_source")
-    alpha = float(config["hyprland"]["bar_alpha"])
-    if alpha_source is not None:
-        if name != "foot" or alpha_source != "terminal":
-            raise ValueError(
-                f"hyprland.bar_overrides.{name}.alpha_source solo admite "
-                "'terminal' para foot"
-            )
-        terminal_alpha = config.get("ui", {}).get("alpha_terminal")
-        if (not isinstance(terminal_alpha, (int, float)) or isinstance(terminal_alpha, bool)
-                or not 0 <= terminal_alpha <= 1):
-            raise ValueError("ui.alpha_terminal debe ser un alpha entre 0 y 1")
-        alpha *= float(terminal_alpha)
+    alpha_source = override.get("alpha_source", "bar")
+    if alpha_source == "terminal" and name != "foot":
+        raise ValueError(
+            f"hyprland.bar_overrides.{name}.alpha_source='terminal' solo admite foot"
+        )
+    requested_alpha = resolve_bar_alpha(config, alpha_source)
+    window_opacity = bar_window_opacity(config, name, override)
+    # Hyprland multiplies this color's alpha by the window opacity, so divide it
+    # out here. Without this, Polkit's 0.90 bar over a 0.90 window became 0.81.
+    alpha = min(1.0, requested_alpha / window_opacity) if window_opacity > 0 else requested_alpha
     alpha_byte = round(alpha * 255)
     return {
         "class": class_name,
@@ -357,6 +535,8 @@ def bar_override_values(config: dict, name: str, override: dict) -> dict:
         "color": f"rgba({background.lstrip('#')}{alpha_byte:02X})",
         "alpha_byte": alpha_byte,
         "alpha": alpha,
+        "requested_alpha": requested_alpha,
+        "window_opacity": window_opacity,
     }
 
 
@@ -368,12 +548,32 @@ def active_bar_overrides(config: dict) -> dict:
     return {name: value for name, value in overrides.items() if name != "enabled"}
 
 
+def resolve_bar_alpha(config: dict, source: str) -> float:
+    """Resolve a bar alpha from the configured bar, window, or terminal theme."""
+    if source == "bar":
+        value = config.get("hyprland", {}).get("bar_alpha")
+        label = "hyprland.bar_alpha"
+    elif source in {"window", "terminal"}:
+        key = "alpha_window" if source == "window" else "alpha_terminal"
+        value = config.get("ui", {}).get(key)
+        label = f"ui.{key}"
+    else:
+        raise ValueError(
+            f"alpha_source inválido {source!r}; use 'bar', 'window' o 'terminal'"
+        )
+    if (not isinstance(value, (int, float)) or isinstance(value, bool)
+            or not 0 <= value <= 1):
+        raise ValueError(f"{label} debe ser un alpha entre 0 y 1")
+    return float(value)
+
+
 def resolve_bar_color(config: dict, value: str) -> str:
     """Resolve a fixed #RRGGBB or a named theme color reference."""
     if not isinstance(value, str):
         raise ValueError("bar_background debe ser #RRGGBB o una referencia @tema")
     if value.startswith("@"):
         roles = {
+            "@app_background": ("ui", "app_background"),
             "@background": ("color", "base"),
             "@base": ("color", "base"),
             "@mantle": ("color", "mantle"),
@@ -395,7 +595,7 @@ def resolve_bar_color(config: dict, value: str) -> str:
         if path is None:
             raise ValueError(
                 f"referencia de color {value!r} desconocida; opciones: "
-                "@background, @mantle, @crust, @surface0, @surface1, "
+                "@app_background, @background, @mantle, @crust, @surface0, @surface1, "
                 "@surface2, @accent, @text, @subtext, @muted, "
                 "@terminal_background, @terminal_foreground, @danger, "
                 "@warning, @success"
@@ -485,6 +685,8 @@ def derive_accent_colors(accent: str, config: dict) -> dict[str, str]:
         "dialog_hover": config["color"]["dialog_hover_anchor"],
         "desktop_icon_border": config["ui"]["colors"]["blue"],
         "apps_sapphire": config["ui"]["colors"]["sapphire"],
+        "progress": config["ui"]["colors"]["blue"],
+        "power_panel_active": config["color"]["surface2"],
         "apps_tooltip_border": REFERENCE_ACCENT,
         "user_panel_warning": config["ui"]["colors"]["peach"],
         # Keep the exact default text RGB while rotating its hue with the accent.
@@ -495,6 +697,7 @@ def derive_accent_colors(accent: str, config: dict) -> dict[str, str]:
         name: derive_variant(accent, REFERENCE_ACCENT, value)
         for name, value in roles.items()
     }
+    derived["accent"] = accent
     derived["critical_danger"] = semantic["danger"]
     derived["dunst_critical"] = semantic["dunst_critical"]
     derived["user_panel_success"] = semantic["success"]

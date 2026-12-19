@@ -1,0 +1,23 @@
+/* Generated from theme.toml. Scoped to Dolphin; other Qt applications keep
+ * their normal active, disabled and inactive palette roles. */
+DolphinMainWindow,
+DolphinMainWindow *:enabled {
+    color: {{ui.app_text}};
+}
+
+DolphinMainWindow *:disabled {
+    color: {{fallback:ui.muted_text,color.muted}};
+}
+
+DolphinMainWindow,
+DolphinMainWindow * {
+    selection-background-color: {{fallback:ui.selection,terminal.selection}};
+    selection-color: {{fallback:ui.selection_text,terminal.selection_text}};
+}
+
+QAbstractItemView::item:selected,
+QTreeView::item:selected,
+QListView::item:selected {
+    background-color: {{fallback:ui.selection,terminal.selection}};
+    color: {{fallback:ui.selection_text,terminal.selection_text}};
+}

@@ -1,5 +1,17 @@
 # Theme color schema (candidate)
 
+## UI and Shell accents
+
+- `ui.accent` controls GTK3/4, Qt/Kvantum, and system-dialog selection, focus,
+  and accent styling. `shell.accent` controls Shell highlights, active states,
+  and progress styling. Both default to `#b4befe`.
+- Changing either accent does not recolor the other group. `ui.selection` and
+  explicit `ui.colors.*` palette entries remain authoritative where used.
+- Legacy `color.accent` remains for Foot/btop and as the fallback for older
+  configurations; the legacy `theme accent` operation updates all three values.
+- The renderer's default staging is byte-identical to the installed files, so
+  introducing the separate controls does not change the default appearance.
+
 ## Derived accent border
 
 The border derived from the accent is a **light pastel variant**, not the
@@ -29,19 +41,18 @@ base and uses the same warning. Neutral surfaces remain independent of accent.
 ## Editable locations and migration scope
 
 - Shared palette values have one editable source in `[color]` (for example
-  `color.accent`, `color.base`, `color.dialog_background`). Semantic alert roles
-  live only in `[semantic]`.
+  `color.base` and `color.dialog_background`); semantic alert roles live only
+  in `[semantic]`.
 - Hover, selected, and dialog border/hover roles are calculated by the renderer
-  from `[color].accent` and their canonical reference anchors
+  from their component accent (`ui.accent` or `shell.accent`) and canonical reference anchors
   (`color.accent_hover_anchor`, `color.accent_selected_anchor`, and the
   `color.dialog_*_anchor` tokens); do not create separate hand-edited copies.
 - Background commands use the `color.background_*_anchor` calibration tokens
   and write their result to the ordinary `[color]` role (`base`, `mantle`,
   surfaces, and dialog background/surface). This makes repeated background
   changes deterministic rather than accumulating hue shifts.
-- Existing names such as `ui.colors.*` and `system_dialog.*` remain legacy
-  aliases. `theme set` resolves color aliases to their canonical `[color]` or
-  `[semantic]` location and warns if an old mirror conflicts.
+- Existing names such as `ui.colors.*` and `system_dialog.*` remain accepted;
+  explicit UI palette entries are preserved rather than rewritten as accents.
 - `[compat.*]` tables are not independently editable. This candidate removes
   the duplicated adapter tables; retained legacy section values are the single
   source for their non-migrated settings. Direct `theme set compat.*` is

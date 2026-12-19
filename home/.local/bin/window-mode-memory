@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Remember and restore eligible Hyprland window modes (0.56.2, Lua IPC)."""
+"""Remember and restore eligible Hyprland window modes (0.57.2, Lua IPC)."""
 
 from __future__ import annotations
 
@@ -34,6 +34,12 @@ EXCLUDED_TITLE_REGEXES = (
 SPECIAL_MINIMIZED_WORKSPACE = "special:minimized"
 # Reject tiny transient-looking windows. Set to (0, 0) to disable this heuristic.
 MIN_PRIMARY_SIZE = (180, 120)
+# Classes whose floating size is owned by a Hyprland `persistent_size` rule
+# (see app-modes.lua). Keep in sync when adding more persistent rules there.
+PERSISTENT_SIZE_CLASSES = {"org.kde.kcalc"}
+# Refuse obviously corrupt sizes from state.json or a malformed clients payload.
+MAX_RECORDED_SIZE = 16384
+MIN_RECORDED_SIZE = 1
 
 EVENT_NAMES = {
     "openwindow",
@@ -45,9 +51,11 @@ EVENT_NAMES = {
     "activewindowv2",
 }
 MODES = {"tile", "float", "maximize", "fullscreen"}
+STATE_VERSION = 2
 ADDRESS_RE = re.compile(r"^(?:0x)?([0-9a-fA-F]+)$", re.IGNORECASE)
 SIGNATURE_RE = re.compile(r"[^A-Za-z0-9_-]+")
 DEBOUNCE_SECONDS = 0.12
+SIZE_SAMPLE_SECONDS = 1.0
 OPEN_SETTLE_SECONDS = 0.12
 VERIFY_RETRIES = 5
 VERIFY_PAUSE_SECONDS = 0.06
@@ -62,6 +70,43 @@ def normalize_address(value: str) -> str | None:
     if not match:
         return None
     return "0x" + match.group(1).lower()
+
+
+def validate_size(value: Any) -> list[int] | None:
+    """Return a sane [width, height] pair, or None.
+
+    Sizes are logical pixels from `hyprctl -j clients`. Reject booleans,
+    non-integers, zero/negative values and absurd dimensions so a corrupt
+    state file or a transient clients payload cannot poison the memory.
+    """
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        return None
+    width, height = value
+    if isinstance(width, bool) or isinstance(height, bool):
+        return None
+    if not isinstance(width, int) or not isinstance(height, int):
+        return None
+    if not (MIN_RECORDED_SIZE <= width <= MAX_RECORDED_SIZE):
+        return None
+    if not (MIN_RECORDED_SIZE <= height <= MAX_RECORDED_SIZE):
+        return None
+    return [width, height]
+
+
+def normalize_app_record(value: Any) -> dict[str, Any] | None:
+    """Normalize a v1 string or a v2 record into the v2 shape."""
+    if isinstance(value, str):
+        return {"mode": value} if value in MODES else None
+    if not isinstance(value, dict):
+        return None
+    mode = value.get("mode")
+    if mode not in MODES:
+        return None
+    record: dict[str, Any] = {"mode": str(mode)}
+    size = validate_size(value.get("size"))
+    if size is not None:
+        record["size"] = size
+    return record
 
 
 def mode_from_client(client: dict[str, Any]) -> str | None:
@@ -128,6 +173,18 @@ def is_excluded(client: dict[str, Any]) -> bool:
     return False
 
 
+def is_real_app_window(client: dict[str, Any]) -> bool:
+    """Whether an opening client is a substantial, non-transient app window."""
+    if not client_class(client) or is_excluded(client):
+        return False
+    if workspace_name(client) == SPECIAL_MINIMIZED_WORKSPACE:
+        return False
+    size = validate_size(client.get("size"))
+    if size is None:
+        return False
+    return size[0] > MIN_PRIMARY_SIZE[0] and size[1] > MIN_PRIMARY_SIZE[1]
+
+
 def app_requested_fullscreen(client: dict[str, Any]) -> bool:
     """Best-effort distinguish client fullscreen requests from static rules."""
     value = client.get("fullscreenClient", 0)
@@ -190,14 +247,25 @@ def _read_json(path: Path) -> dict[str, Any] | None:
         value = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
-    if not isinstance(value, dict) or value.get("version") != 1 or not isinstance(value.get("apps"), dict):
+    if not isinstance(value, dict):
         return None
-    value["apps"] = {
-        str(key): str(mode)
-        for key, mode in value["apps"].items()
-        if isinstance(key, str) and isinstance(mode, str) and mode in MODES and key
-    }
-    return value
+    version = value.get("version")
+    if isinstance(version, bool) or not isinstance(version, int) or version not in (1, STATE_VERSION):
+        return None
+    if not isinstance(value.get("apps"), dict):
+        return None
+    apps: dict[str, dict[str, Any]] = {}
+    for key, raw in value["apps"].items():
+        if not isinstance(key, str) or not key:
+            continue
+        record = normalize_app_record(raw)
+        if record is not None:
+            # Hyprland's persistent_size rule owns this class's geometry.
+            if key in PERSISTENT_SIZE_CLASSES:
+                record.pop("size", None)
+            apps[key] = record
+    # Always expose v2 in memory; the next save performs the actual migration.
+    return {"version": STATE_VERSION, "apps": apps}
 
 
 def load_state(directory: Path) -> dict[str, Any]:
@@ -207,7 +275,7 @@ def load_state(directory: Path) -> dict[str, Any]:
     backup = _read_json(directory / "state.json.bak")
     if backup is not None:
         return backup
-    return {"version": 1, "apps": {}}
+    return {"version": STATE_VERSION, "apps": {}}
 
 
 def _atomic_json(path: Path, value: dict[str, Any]) -> None:
@@ -250,6 +318,16 @@ class ModeMemory:
         self.state = load_state(self.state_dir)
         self.cache: dict[str, dict[str, Any]] = {}
         self.primary_by_class: dict[str, str] = {}
+        # Last observed floating size per initial_class. Memory only: the
+        # sampler never writes state.json; persistence happens on close or
+        # when the window leaves floating mode.
+        self.last_size: dict[str, tuple[int, int]] = {}
+        # First observation per address. A size is adopted only when two
+        # consecutive samples match, so a just-opened window cannot persist
+        # its transient/default geometry.
+        self.size_candidates: dict[str, tuple[int, int]] = {}
+        # Addresses whose mode/size restoration is still in progress.
+        self.restoring: set[str] = set()
         self.sequence = 0
         self.initialized = False
         self.stopping = False
@@ -283,6 +361,7 @@ class ModeMemory:
             "mode": mode_from_client(client),
             "workspace": workspace_name(client),
             "floating": bool(client.get("floating", False)),
+            "size": validate_size(client.get("size")),
             "fullscreen_client": client.get("fullscreenClient", 0),
             "excluded": is_excluded(client),
             "is_main_window": False,
@@ -301,8 +380,24 @@ class ModeMemory:
         else:
             record["is_main_window"] = current == address
 
+    def _observe_size(self, address: str, klass: str, size: Any) -> None:
+        """Adopt a floating size only after two consecutive equal samples."""
+        if address in self.restoring:
+            return
+        if not klass or klass in PERSISTENT_SIZE_CLASSES:
+            return
+        validated = validate_size(size)
+        if validated is None:
+            return
+        current = tuple(validated)
+        if self.size_candidates.get(address) == current:
+            self.last_size[klass] = current
+        else:
+            self.size_candidates[address] = current
+
     def refresh(self, *, opening: set[str] | None = None, initial: bool = False) -> None:
         opening = opening or set()
+        paused = pause_is_active(self.args.runtime_dir)
         clients = self.clients()
         seen: set[str] = set()
         for client in clients:
@@ -346,12 +441,33 @@ class ModeMemory:
                     )
             self.cache[address] = new
 
+            # Learn floating sizes only from the primary, eligible, settled
+            # window while it is really floating. Tiled/maximized/fullscreen
+            # geometry must never replace the floating size.
+            if (
+                not initial and address not in opening and not paused
+                and new["is_main_window"] and not new["excluded"]
+                and new["workspace"] != SPECIAL_MINIMIZED_WORKSPACE
+                and new["mode"] == "float"
+                and new["initial_class"] not in PERSISTENT_SIZE_CLASSES
+                and new.get("size") is not None
+            ):
+                self._observe_size(address, new["initial_class"], new.get("size"))
+
             if (
                 not initial and address not in opening and new["is_main_window"]
                 and not new["excluded"] and new["workspace"] != SPECIAL_MINIMIZED_WORKSPACE
                 and old is not None and old.get("mode") != new.get("mode") and new.get("mode")
             ):
-                self.remember(new["initial_class"], new["mode"], f"cambio de modo de {address}")
+                remember_size = None
+                if new["mode"] == "float":
+                    remember_size = new.get("size")
+                elif new["initial_class"] in self.last_size:
+                    remember_size = list(self.last_size[new["initial_class"]])
+                self.remember(
+                    new["initial_class"], new["mode"],
+                    f"cambio de modo de {address}", size=remember_size,
+                )
 
         # Recover from a missed close event/reconnect. Save the last cached
         # mode if possible, then promote the oldest remaining eligible window.
@@ -359,9 +475,19 @@ class ModeMemory:
             if address in seen:
                 continue
             stale = self.cache.pop(address)
+            self.size_candidates.pop(address, None)
+            self.restoring.discard(address)
             if stale.get("is_main_window"):
                 if not stale.get("excluded") and stale.get("workspace") != SPECIAL_MINIMIZED_WORKSPACE:
-                    self.remember(stale["initial_class"], stale.get("mode"), f"address desapareció: {address}")
+                    stale_size = None
+                    if stale.get("mode") == "float":
+                        stale_size = validate_size(stale.get("size"))
+                    elif stale["initial_class"] in self.last_size:
+                        stale_size = list(self.last_size[stale["initial_class"]])
+                    self.remember(
+                        stale["initial_class"], stale.get("mode"),
+                        f"address desapareció: {address}", size=stale_size,
+                    )
                 klass = stale["initial_class"]
                 self.primary_by_class.pop(klass, None)
                 candidates = [
@@ -376,32 +502,71 @@ class ModeMemory:
         if initial:
             self.initialized = True
 
-    def remember(self, klass: str, mode: str | None, reason: str) -> None:
+    def remember(self, klass: str, mode: str | None, reason: str, size: Any = None) -> None:
         if not klass or mode not in MODES:
             return
         if pause_is_active(self.args.runtime_dir):
             self.logger.info("pausa temporal activa; no guardo %s=%s (%s)", klass, mode, reason)
             return
-        if self.state["apps"].get(klass) == mode:
+        current = self.state["apps"].get(klass)
+        current_mode = current.get("mode") if isinstance(current, dict) else None
+        current_size = validate_size(current.get("size")) if isinstance(current, dict) else None
+        new_size = current_size
+        # Classes with a Hyprland persistent_size rule own their geometry.
+        if klass not in PERSISTENT_SIZE_CLASSES and size is not None:
+            validated = validate_size(size)
+            if validated is not None:
+                new_size = validated
+        if current_mode == mode and current_size == new_size:
             return
-        self.state["apps"][klass] = mode
+        record: dict[str, Any] = {"mode": mode}
+        if new_size is not None:
+            record["size"] = new_size
+        self.state["apps"][klass] = record
         if self.dry_run:
-            self.logger.info("dry-run: guardaría %s=%s (%s)", klass, mode, reason)
+            self.logger.info("dry-run: guardaría %s=%s size=%s (%s)", klass, mode, new_size, reason)
         else:
             save_state(self.state_dir, self.state)
-            self.logger.info("guardado %s=%s (%s)", klass, mode, reason)
+            self.logger.info("guardado %s=%s size=%s (%s)", klass, mode, new_size, reason)
 
     def handle_close(self, address: str) -> None:
         cached = self.cache.get(address)
         if cached is None:
             self.logger.warning("closewindow sin entrada de caché para address=%s", address)
         if cached and cached.get("is_main_window") and not cached.get("excluded") and cached.get("workspace") != SPECIAL_MINIMIZED_WORKSPACE:
+            klass = cached["initial_class"]
+            size = None
+            paused = pause_is_active(self.args.runtime_dir)
+            if cached.get("mode") == "float" and klass not in PERSISTENT_SIZE_CLASSES and not paused:
+                # During the close animation the client is often still in
+                # `hyprctl -j clients`, so prefer its final live geometry.
+                try:
+                    closing = None if address in self.restoring else self._window(address)
+                except (RuntimeError, ValueError, json.JSONDecodeError, OSError, subprocess.SubprocessError) as error:
+                    closing = None
+                    self.logger.warning("consulta al cerrar falló para %s: %s", address, error)
+                if (
+                    closing is not None
+                    and mode_from_client(closing) == "float"
+                    and workspace_name(closing) != SPECIAL_MINIMIZED_WORKSPACE
+                ):
+                    size = validate_size(closing.get("size"))
+                if size is None and klass in self.last_size:
+                    size = list(self.last_size[klass])
+                if size is None and address not in self.restoring:
+                    # Only trust the cached geometry once restoration is done;
+                    # before that it is still the transient open size.
+                    size = validate_size(cached.get("size"))
+                if size is not None and klass not in PERSISTENT_SIZE_CLASSES:
+                    self.last_size[klass] = tuple(size)
             self.logger.info(
-                "closewindow address=%s class=%s modo_cache=%s; persisto por evento",
-                address, cached["initial_class"], cached.get("mode"),
+                "closewindow address=%s class=%s modo_cache=%s size=%s; persisto por evento",
+                address, klass, cached.get("mode"), size,
             )
-            self.remember(cached["initial_class"], cached.get("mode"), f"cierre de {address}")
+            self.remember(klass, cached.get("mode"), f"cierre de {address}", size=size)
         self.cache.pop(address, None)
+        self.size_candidates.pop(address, None)
+        self.restoring.discard(address)
         if cached and cached.get("is_main_window"):
             klass = cached["initial_class"]
             self.primary_by_class.pop(klass, None)
@@ -415,6 +580,42 @@ class ModeMemory:
                 promoted["is_main_window"] = True
                 self.primary_by_class[klass] = promoted["address"]
                 self.logger.info("promovida ventana principal %s para %s", promoted["address"], klass)
+
+    def sample_floating_sizes(self) -> None:
+        """Refresh in-memory floating sizes without writing state.json.
+
+        Called at most once per SIZE_SAMPLE_SECONDS from the main loop. It only
+        updates memory, so a drag-resize that never emits a socket2 event is
+        still available for the next close/mode change.
+        """
+        if pause_is_active(self.args.runtime_dir):
+            return
+        tracked = [
+            record for record in self.cache.values()
+            if record.get("is_main_window")
+            and not record.get("excluded")
+            and record.get("mode") == "float"
+            and record.get("workspace") != SPECIAL_MINIMIZED_WORKSPACE
+            and record["address"] not in self.restoring
+        ]
+        if not tracked:
+            return
+        by_address: dict[str, dict[str, Any]] = {}
+        for client in self.clients():
+            address = normalize_address(str(client.get("address", "")))
+            if address is not None:
+                by_address[address] = client
+        for record in tracked:
+            client = by_address.get(record["address"])
+            if client is None or mode_from_client(client) != "float":
+                continue
+            if is_excluded(client) or workspace_name(client) == SPECIAL_MINIMIZED_WORKSPACE:
+                continue
+            size = validate_size(client.get("size"))
+            if size is None:
+                continue
+            record["size"] = size
+            self._observe_size(record["address"], record["initial_class"], size)
 
     def _window(self, address: str) -> dict[str, Any] | None:
         normalized = normalize_address(address)
@@ -462,7 +663,108 @@ class ModeMemory:
         lua = f'hl.dsp.window.float({{action="{action}", window="{selector}"}})'
         return self._dispatch(address, lua)
 
-    def _restore(self, address: str, desired: str) -> str:
+    def _resize(self, address: str, size: Any) -> bool:
+        """Ask Hyprland for a new size; never move the window."""
+        validated = validate_size(size)
+        if validated is None:
+            self.logger.warning("tamaño inválido para %s: %r", address, size)
+            return False
+        width, height = validated
+        selector = self._selector(address)
+        lua = (
+            "hl.dsp.window.resize({"
+            f"x={width}, y={height}, relative=false, window=\"{selector}\""
+            "})"
+        )
+        return self._dispatch(address, lua)
+
+    def _apply_saved_size(self, address: str, saved_size: Any, klass: str | None = None) -> str:
+        """Apply a saved floating size after the mode is already restored."""
+        if saved_size is None:
+            return "sin tamaño guardado"
+        target = validate_size(saved_size)
+        if target is None:
+            return "tamaño guardado inválido"
+        if klass is None:
+            cached = self.cache.get(address)
+            klass = cached.get("initial_class") if isinstance(cached, dict) else None
+        if not klass or klass in PERSISTENT_SIZE_CLASSES:
+            return "clase con persistent_size; no aplico tamaño"
+        try:
+            client = self._window(address)
+        except (RuntimeError, ValueError, json.JSONDecodeError, OSError, subprocess.SubprocessError) as error:
+            return f"no se pudo consultar la ventana ({error})"
+        if client is None:
+            return "ventana ausente"
+        if client_class(client) in PERSISTENT_SIZE_CLASSES:
+            return "clase con persistent_size; no aplico tamaño"
+        if workspace_name(client) == SPECIAL_MINIMIZED_WORKSPACE:
+            return "special:minimized; no aplico tamaño"
+        if not bool(client.get("mapped", False)):
+            return "ventana no mapeada"
+        if mode_from_client(client) != "float":
+            return "la ventana no quedó flotante"
+        if app_requested_fullscreen(client):
+            return "la app pidió fullscreen/maximize"
+        current = validate_size(client.get("size"))
+        if current is None:
+            return "tamaño actual inválido"
+        if abs(current[0] - target[0]) <= 2 and abs(current[1] - target[1]) <= 2:
+            return "tamaño ya coincide"
+
+        self.logger.info(
+            "aplicando tamaño %s: %sx%s -> %sx%s",
+            address, current[0], current[1], target[0], target[1],
+        )
+        if not self._resize(address, target):
+            return "falló dispatcher de tamaño"
+        if self.dry_run:
+            return f"dry-run: habría redimensionado a {target[0]}x{target[1]}"
+
+        def exact(item: dict[str, Any]) -> bool:
+            return mode_from_client(item) == "float" and validate_size(item.get("size")) == target
+
+        verified = self._verified_client(address, exact)
+        if verified is None:
+            # Hyprland may clamp to min/max constraints. Wait for a stable
+            # reading before accepting it, so an in-flight resize animation
+            # cannot be recorded as the permanent size.
+            verified = self._stable_client(address)
+        if verified is None or mode_from_client(verified) != "float":
+            return "no se pudo verificar el tamaño"
+        actual = validate_size(verified.get("size"))
+        if actual is None:
+            return "tamaño final inválido"
+
+        self.last_size[klass] = tuple(actual)
+        self.size_candidates[address] = tuple(actual)
+        if actual != target:
+            # Persist the size Hyprland actually accepted so the next open
+            # does not request the same impossible geometry again.
+            self.remember(klass, "float", f"Hyprland ajustó el tamaño de {address}", size=actual)
+            return f"redimensionado a {actual[0]}x{actual[1]} (ajustado por Hyprland)"
+        return f"redimensionado a {actual[0]}x{actual[1]}"
+
+    def _stable_client(self, address: str, *, attempts: int = 4, pause: float = 0.1) -> dict[str, Any] | None:
+        """Return the client only after two consecutive equal floating sizes."""
+        previous: tuple[int, int] | None = None
+        for attempt in range(attempts):
+            try:
+                client = self._window(address)
+            except (RuntimeError, ValueError, json.JSONDecodeError, OSError, subprocess.SubprocessError):
+                client = None
+            if client is not None and mode_from_client(client) == "float":
+                size = validate_size(client.get("size"))
+                if size is not None:
+                    current = (size[0], size[1])
+                    if current == previous:
+                        return client
+                    previous = current
+            if attempt + 1 < attempts:
+                time.sleep(pause)
+        return None
+
+    def _restore(self, address: str, desired: str, saved_size: Any = None) -> str:
         try:
             client = self._window(address)
         except (RuntimeError, ValueError, json.JSONDecodeError, OSError, subprocess.SubprocessError) as error:
@@ -473,6 +775,9 @@ class ModeMemory:
         actual = mode_from_client(client)
         if actual == desired:
             self.logger.info("sin cambio para %s (%s ya coincide)", address, desired)
+            if desired == "float" and saved_size is not None:
+                detail = self._apply_saved_size(address, saved_size, client_class(client))
+                return f"ya coincide con {desired}; {detail}"
             return f"ya coincide con {desired}"
         if actual in {"fullscreen", "maximize"} and app_requested_fullscreen(client):
             self.logger.info("la app gana: %s abrió en %s (fullscreenClient=%s)", address, actual, client.get("fullscreenClient"))
@@ -501,12 +806,20 @@ class ModeMemory:
         target = lambda item: mode_from_client(item) == desired
         if self.dry_run:
             self.logger.info("dry-run: se omite verificación que requeriría ejecutar el dispatcher")
+            if desired == "float" and saved_size is not None and client_class(client) not in PERSISTENT_SIZE_CLASSES:
+                saved_target = validate_size(saved_size)
+                if saved_target is not None:
+                    self._resize(address, saved_target)
+                    return f"dry-run: habría restaurado {desired} y tamaño {saved_target[0]}x{saved_target[1]}"
             return f"dry-run: habría restaurado {desired}"
         if self._verified_client(address, target) is None:
             self.logger.warning("estado final de %s no coincide con %s", address, desired)
             return f"ignorado: dispatcher ejecutado pero {desired} no quedó verificado"
         else:
             self.logger.info("estado final verificado: %s=%s", address, desired)
+            if desired == "float" and saved_size is not None:
+                detail = self._apply_saved_size(address, saved_size, client_class(client))
+                return f"restaurado {desired}; {detail}"
             return f"restaurado {desired}"
 
     def _verified_client(self, address: str, predicate: Any) -> dict[str, Any] | None:
@@ -552,13 +865,14 @@ class ModeMemory:
                 self.logger.info("openwindow address=%s class=%s resultado=ignorado: refresh falló", address, client_class(client))
                 continue
             cached = self.cache.get(address)
-            if not cached or not cached.get("is_main_window") or cached.get("excluded"):
-                self.logger.info("openwindow address=%s class=%s resultado=excluido/no principal", address, client_class(client))
+            if not cached or cached.get("excluded") or not is_real_app_window(client):
+                self.logger.info("openwindow address=%s class=%s resultado=excluido/no es ventana real", address, client_class(client))
                 continue
             if cached.get("workspace") == SPECIAL_MINIMIZED_WORKSPACE:
                 self.logger.info("openwindow address=%s class=%s resultado=ignorado: special:minimized", address, cached["initial_class"])
                 continue
-            desired = self.state["apps"].get(cached["initial_class"])
+            saved = self.state["apps"].get(cached["initial_class"])
+            desired = saved.get("mode") if isinstance(saved, dict) else None
             if desired not in MODES:
                 self.logger.info("openwindow address=%s class=%s resultado=sin modo guardado", address, cached["initial_class"])
                 continue
@@ -567,7 +881,14 @@ class ModeMemory:
             if actual in {"fullscreen", "maximize"} and app_requested_fullscreen(client):
                 self.logger.info("openwindow address=%s class=%s resultado=ignorado: prevalece solicitud de app (%s)", address, cached["initial_class"], actual)
                 continue
-            result = self._restore(address, desired)
+            saved_size = saved.get("size") if isinstance(saved, dict) else None
+            # The sampler must not read this window until mode and size are
+            # settled, otherwise it could persist the transient open geometry.
+            self.restoring.add(address)
+            try:
+                result = self._restore(address, desired, saved_size)
+            finally:
+                self.restoring.discard(address)
             self.logger.info("openwindow address=%s class=%s resultado=%s", address, cached["initial_class"], result)
 
     @staticmethod
@@ -582,6 +903,7 @@ class ModeMemory:
     def process_events(self, events: list[tuple[str, str]]) -> None:
         if events:
             self.logger.info("socket2 batch: %s", ",".join(name for name, _data in events))
+        paused = pause_is_active(self.args.runtime_dir)
         normalized_events: list[tuple[str, str, str | None]] = []
         for name, data in events:
             address = self._event_address(name, data)
@@ -607,10 +929,25 @@ class ModeMemory:
                 self.logger.warning("changefloatingmode sin entrada de caché; address=%s dato=%r", address, data)
                 continue
             if cached and cached.get("is_main_window") and not cached.get("excluded") and cached.get("workspace") != SPECIAL_MINIMIZED_WORKSPACE:
+                klass = cached["initial_class"]
+                # On float -> tile, persist the last sampled floating size,
+                # never the current tiled geometry. On tile -> float, the
+                # current size may still be the tiled one, so also prefer
+                # last_size and let the sampler learn the final size.
+                size = None if paused else self.last_size.get(klass)
+                if not paused and size is None and (cached.get("floating") or cached.get("mode") == "float"):
+                    size = validate_size(cached.get("size"))
+                if size is not None and klass not in PERSISTENT_SIZE_CLASSES:
+                    size = list(size)
+                    self.last_size[klass] = tuple(size)
+                    cached["size"] = list(size)
                 cached["floating"] = flag
                 if cached.get("mode") not in {"maximize", "fullscreen"}:
                     cached["mode"] = "float" if flag else "tile"
-                    self.remember(cached["initial_class"], cached["mode"], f"changefloatingmode {address}")
+                    self.remember(
+                        klass, cached["mode"],
+                        f"changefloatingmode {address}", size=size,
+                    )
         for name, _data, address in normalized_events:
             if name == "closewindow" and address is not None:
                 self.handle_close(address)
@@ -654,6 +991,7 @@ def test_paths_are_safe(args: argparse.Namespace) -> None:
 def show_status(directory: Path, logger_path: Path, lock_path: Path) -> int:
     state = load_state(directory)
     print(json.dumps({
+        "version": state["version"],
         "state_file": str(directory / "state.json"),
         "backup_file": str(directory / "state.json.bak"),
         "log_file": str(logger_path),
@@ -666,7 +1004,7 @@ def show_status(directory: Path, logger_path: Path, lock_path: Path) -> int:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="log actions without dispatching or writing state.json")
-    parser.add_argument("--status", action="store_true", help="show saved modes and paths, then exit")
+    parser.add_argument("--status", action="store_true", help="show saved modes, sizes and paths, then exit")
     parser.add_argument("--test-mode", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--test-root", help=argparse.SUPPRESS)
     parser.add_argument("--socket2-path", help=argparse.SUPPRESS)
@@ -733,6 +1071,7 @@ def main() -> int:
                     buffer = b""
                     pending: list[tuple[str, str]] = []
                     deadline: float | None = None
+                    last_sample = time.monotonic()
                     while not app.stopping:
                         timeout = 0.25
                         if deadline is not None:
@@ -756,6 +1095,15 @@ def main() -> int:
                             app.process_events(pending)
                             pending = []
                             deadline = None
+                        # Hyprland 0.57.2 has no resize event, so a low-rate
+                        # sampler is the only way to notice a mouse resize.
+                        # It updates memory only and never writes state.json.
+                        if deadline is None and time.monotonic() - last_sample >= SIZE_SAMPLE_SECONDS:
+                            try:
+                                app.sample_floating_sizes()
+                            except (RuntimeError, ValueError, json.JSONDecodeError, OSError, subprocess.SubprocessError) as error:
+                                logger.warning("muestreo de tamaños falló: %s", error)
+                            last_sample = time.monotonic()
                     selector.close()
             except (OSError, ConnectionError) as error:
                 if not app.stopping:

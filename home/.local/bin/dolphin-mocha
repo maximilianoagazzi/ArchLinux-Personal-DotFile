@@ -1,5 +1,4 @@
 #!/bin/sh
-# Launch Dolphin with the MochaPurple palette.
-# The KDE platform theme is not installed, so use the GTK3 platform theme that
-# is already available; GTK_THEME is scoped to this process only.
-exec env QT_QPA_PLATFORMTHEME=gtk3 GTK_THEME=MochaPurple /usr/bin/dolphin "$@"
+# Launch Dolphin in its own session so an existing Qt process cannot absorb the
+# request before loading its app-text stylesheet and Kvantum selection colors.
+exec dbus-run-session -- env QT_QPA_PLATFORMTHEME=qt6ct QT_STYLE_OVERRIDE=kvantum /usr/bin/dolphin "$@"

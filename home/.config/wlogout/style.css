@@ -1,0 +1,48 @@
+/* Generated from theme.toml; keep colors and opacity in the global theme. */
+window.background:not(#window):not(#context-root):not(#user-panel-window):not(#power-panel-window):not(#system-dialog):not(.desktop-icons-context-popup),
+window:not(#window):not(#context-root):not(#user-panel-window):not(#power-panel-window):not(#system-dialog):not(.desktop-icons-context-popup) {
+  background-color: rgba(33, 30, 46, 0.90);
+  border-radius: 14px;
+}
+
+window:not(#window):not(#context-root):not(#user-panel-window):not(#power-panel-window):not(#system-dialog) button {
+  border-radius: 10px;
+  border: 1px solid rgba(180, 190, 254, 0.90);
+  color: #ffffff;
+  text-decoration-color: #ffffff;
+  background-color: rgba(49, 50, 68, 0.80);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 25%;
+  box-shadow: none;
+}
+
+window:not(#window):not(#context-root):not(#user-panel-window):not(#power-panel-window):not(#system-dialog) button:hover {
+  background-color: rgba(180, 190, 254, 0.80);
+  border-color: #b4befe;
+  outline-style: none;
+}
+
+#lock {
+  background-image: image(url("/usr/share/wlogout/icons/lock.png"), url("/usr/local/share/wlogout/icons/lock.png"));
+}
+
+#logout {
+  background-image: image(url("/usr/share/wlogout/icons/logout.png"), url("/usr/local/share/wlogout/icons/logout.png"));
+}
+
+#suspend {
+  background-image: image(url("/usr/share/wlogout/icons/suspend.png"), url("/usr/local/share/wlogout/icons/suspend.png"));
+}
+
+#hibernate {
+  background-image: image(url("/usr/share/wlogout/icons/hibernate.png"), url("/usr/local/share/wlogout/icons/hibernate.png"));
+}
+
+#shutdown {
+  background-image: image(url("/usr/share/wlogout/icons/shutdown.png"), url("/usr/local/share/wlogout/icons/shutdown.png"));
+}
+
+#reboot {
+  background-image: image(url("/usr/share/wlogout/icons/reboot.png"), url("/usr/local/share/wlogout/icons/reboot.png"));
+}

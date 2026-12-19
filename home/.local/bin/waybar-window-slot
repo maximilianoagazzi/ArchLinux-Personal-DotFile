@@ -18,9 +18,4 @@ if [[ ! -s "$state" ]]; then
     "$HOME/.local/bin/waybar-window-toggle" daemon-start >/dev/null 2>&1 || true
 fi
 
-line=$(sed -n "${slot}p" "$state" 2>/dev/null || true)
-if [[ -n "$line" ]]; then
-    printf '%s\n' "$line"
-else
-    printf '%s\n' '{"text":"","tooltip":"","class":["empty"]}'
-fi
+"$HOME/.local/bin/waybar-window-toggle" render "$slot" "${WAYBAR_OUTPUT_NAME:-}"

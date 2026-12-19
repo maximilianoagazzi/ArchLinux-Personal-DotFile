@@ -1,0 +1,36 @@
+/* Ephemeral Wofi Apps context menu; keep legacy geometry/appearance by default. */
+window, #context-root, #context-fixed {
+  background-color: transparent;
+  background-image: none;
+}
+
+#wofi-apps-context-menu {
+  background-color: rgba(33,30,46,0.9);
+  border: none;
+  border-radius: 12px;
+  padding: 4px;
+  box-shadow: none;
+}
+
+menuitem#apps-context-item {
+  color: #cdd6f4;
+  font-family: "Adwaita Sans";
+  font-size: 11.7px;
+  font-weight: 400;
+  padding: 5px 9px;
+  margin: 0;
+  border: none;
+  border-radius: 8px;
+  background-color: transparent;
+}
+
+menuitem#apps-context-item.context-hover,
+menuitem#apps-context-item:hover {
+  background-color: rgba(49,50,68,0.9);
+  color: #cdd6f4;
+}
+
+menuitem#apps-context-item:disabled {
+  color: #7f849c;
+  background-color: transparent;
+}

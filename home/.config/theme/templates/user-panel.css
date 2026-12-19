@@ -6,11 +6,11 @@
 @define-color text {{color.text}};
 @define-color subtext {{color.subtext}};
 @define-color subtext0 {{color.subtext}};
-@define-color lavender {{color.accent}};
-@define-color sapphire {{derived.accent.apps_sapphire}};
+@define-color lavender {{derived.shell_accent.accent}};
+@define-color sapphire {{ui.colors.sapphire}};
 @define-color blue {{ui.colors.blue}};
 @define-color green {{semantic.success}};
-@define-color peach {{derived.accent.user_panel_warning}};
+@define-color peach {{ui.colors.peach}};
 @define-color red {{semantic.danger}};
 @define-color surface0 {{color.surface0}};
 @define-color surface1 {{color.surface1}};
@@ -41,7 +41,7 @@ window#user-panel-window {
 #user-panel-surface {
     border: none;
     border-radius: 16px;
-    background-color: {{rgba-css:color.base,ui.alpha_window}};
+    background-color: {{rgba-css:shell.background,shell.alpha_window}};
     background-image: none;
     box-shadow: none;
 }
@@ -73,25 +73,25 @@ button.panel-action {
     min-width: 42px;
     min-height: 40px;
     padding: 0;
-    border: 1px solid {{rgba-css:color.surface1,user_panel.border_alpha}};
+    border: 1px solid {{rgba-css:derived.shell_surfaces.surface1,user_panel.border_alpha}};
     border-radius: 11px;
     /* 0.62 over the 0.91 panel surface = 0.966 effective, the same as the
        Apps menu cards (0.62 over 0.91). */
-    background-color: {{rgba-css:color.surface0,ui.alpha_hover}};
+    background-color: {{rgba-css:derived.shell_surfaces.surface0,shell.alpha_hover}};
     background-image: none;
     box-shadow: none;
     outline-style: none;
 }
 
 button.panel-action:hover {
-    background-color: {{rgba-css:color.surface1,ui.alpha_hover}};
-    border-color: {{rgba-css:color.overlay2,user_panel.hover_border_alpha}};
+    background-color: {{rgba-css:derived.shell_surfaces.surface1,shell.alpha_hover}};
+    border-color: {{rgba-css:derived.shell_surfaces.overlay2,user_panel.hover_border_alpha}};
 }
 
 button.panel-action:active,
 button.panel-action.active {
-    background-color: {{rgba-css:derived.accent.user_panel_active,user_panel.active_alpha}};
-    border-color: {{rgba-css:derived.accent.user_panel_active,user_panel.active_border_alpha}};
+    background-color: {{rgba-css:derived.shell_accent.user_panel_active,user_panel.active_alpha}};
+    border-color: {{rgba-css:derived.shell_accent.user_panel_active,user_panel.active_border_alpha}};
 }
 
 button.panel-action:focus {
@@ -113,7 +113,7 @@ button.panel-action:focus {
     min-height: 1px;
     margin-top: 1px;
     margin-bottom: 1px;
-    background-color: {{rgba-css:color.surface1,user_panel.separator_alpha}};
+    background-color: {{rgba-css:derived.shell_surfaces.surface1,user_panel.separator_alpha}};
     background-image: none;
 }
 
@@ -147,7 +147,7 @@ button.panel-action:focus {
 
 #notifications-clear:hover {
     color: @text;
-    background-color: {{rgba-css:color.surface1,ui.alpha_hover}};
+    background-color: {{rgba-css:derived.shell_surfaces.surface1,shell.alpha_hover}};
 }
 
 #notifications-clear:disabled {
@@ -161,9 +161,9 @@ button.panel-action:focus {
 #notification-card {
     margin: 0 0 6px;
     padding: 8px 10px 9px;
-    border: 1px solid {{rgba-css:color.surface1,user_panel.card_border_alpha}};
+    border: 1px solid {{rgba-css:derived.shell_surfaces.surface1,user_panel.card_border_alpha}};
     border-radius: 10px;
-    background-color: {{rgba-css:color.surface0,ui.alpha_hover}};
+    background-color: {{rgba-css:derived.shell_surfaces.surface0,shell.alpha_hover}};
     background-image: none;
     box-shadow: none;
 }
@@ -200,7 +200,7 @@ button.panel-action:focus {
 
 #notification-dismiss:hover {
     color: @red;
-    background-color: {{rgba-css:color.surface1,ui.alpha_hover}};
+    background-color: {{rgba-css:derived.shell_surfaces.surface1,shell.alpha_hover}};
 }
 
 #notifications-empty {
@@ -219,11 +219,11 @@ button.panel-action:focus {
     min-height: 24px;
     border: none;
     border-radius: 4px;
-    background-color: {{rgba-css:derived.accent.user_panel_active,user_panel.scrollbar_alpha}};
+    background-color: {{rgba-css:derived.shell_accent.user_panel_active,user_panel.scrollbar_alpha}};
 }
 
 #notifications-scroller scrollbar slider:hover {
-    background-color: {{rgba-css:derived.accent.user_panel_active,user_panel.scrollbar_hover_alpha}};
+    background-color: {{rgba-css:derived.shell_accent.user_panel_active,user_panel.scrollbar_hover_alpha}};
 }
 
 #calendar-month {
@@ -248,7 +248,7 @@ button.calendar-nav {
 
 button.calendar-nav:hover {
     color: @text;
-    background-color: {{rgba-css:color.surface1,ui.alpha_hover}};
+    background-color: {{rgba-css:derived.shell_surfaces.surface1,shell.alpha_hover}};
 }
 
 .calendar-weekday {
@@ -274,8 +274,8 @@ button.calendar-nav:hover {
 }
 
 tooltip {
-    background-color: {{rgba-css:color.crust,0.98}};
-    border: 1px solid {{rgba-css:color.surface1,user_panel.tooltip_border_alpha}};
+    background-color: {{rgba-css:derived.shell_surfaces.crust,shell.alpha_tooltip}};
+    border: 1px solid {{rgba-css:derived.shell_surfaces.surface1,user_panel.tooltip_border_alpha}};
     border-radius: 8px;
     padding: 4px 8px;
     box-shadow: none;

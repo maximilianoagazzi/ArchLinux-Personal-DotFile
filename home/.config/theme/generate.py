@@ -12,11 +12,12 @@ import tomllib
 sys.dont_write_bytecode = True
 from theme_schema import (
     REFERENCE_ACCENT, active_bar_overrides, bar_override_button_colors,
-    bar_override_values,
+    bar_override_values, resolve_bar_alpha,
     contrast_ratio, derive_accent_colors,
     derive_background_colors, derive_variant, legacy_projection,
+    UI_SURFACE_DEFAULTS, SHELL_SURFACE_DEFAULTS,
     lookup as schema_lookup,
-    normalize_color, resolve_theme_color, schema_conflicts,
+    normalize_color, resolve_bar_color, resolve_theme_color, schema_conflicts,
     suggest_contrasting_accent, validate_schema,
 )
 
@@ -34,11 +35,29 @@ SOURCES = {
     "wofi-apps.css": HOME / ".config/wofi/apps.css",
     "style.css": HOME / ".config/waybar/style.css",
     "mocha.css": HOME / ".config/waybar/mocha.css",
+    "capsule-active.svg": HOME / ".config/waybar/icons/capsule-active.svg",
+    "capsule-hover.svg": HOME / ".config/waybar/icons/capsule-hover.svg",
     "power-panel-style.css": HOME / ".config/waybar/power-panel/style.css",
     "user-panel.css": HOME / ".config/waybar/user-panel/style.css",
     "desktop-icons.css": HOME / ".config/desktop-icons/style.css",
     "wofi-context-menu.css": HOME / ".config/wofi-apps/context-menu.css",
     "system-dialogs.css": HOME / ".config/palette/system-dialogs.css",
+    "wlogout.css": HOME / ".config/wlogout/style.css",
+    "polkit-qtquickcontrols.conf": HOME / ".config/polkit-agent-theme/qtquickcontrols2.conf",
+    "polkit-kdeglobals.conf": HOME / ".config/polkit-agent-theme/kdeglobals",
+    "polkit-kde-colors.conf": HOME / ".local/share/polkit-agent-theme/color-schemes/PolkitPurple.colors",
+    "polkit-qt6ct.conf": HOME / ".config/polkit-agent-theme/qt6ct/qt6ct.conf",
+    "polkit-qt6ct-colors.conf": HOME / ".config/polkit-agent-theme/qt6ct/colors/PolkitPurple.conf",
+    "gtk-3.css": HOME / ".config/gtk-3.0/gtk.css",
+    "gtk-4.css": HOME / ".config/gtk-4.0/gtk.css",
+    "qt6ct.conf": HOME / ".config/qt6ct/qt6ct.conf",
+    "qt6ct-colors.conf": HOME / ".config/qt6ct/colors/MochaPurple.conf",
+    "qt6ct-app-text.qss": HOME / ".config/qt6ct/qss/mocha-app-text.qss",
+    "kdeglobals": HOME / ".config/kdeglobals",
+    "kde-colors.colors": HOME / ".local/share/color-schemes/MochaPurple.colors",
+    "kvantum-selection.conf": HOME / ".config/Kvantum/kvantum.kvconfig",
+    "kvantum-mocha.kvconfig": HOME / ".config/Kvantum/MochaPurple/MochaPurple.kvconfig",
+    "kvantum-mocha.svg": HOME / ".config/Kvantum/MochaPurple/MochaPurple.svg",
 }
 COMPONENT_SOURCES = {
     "hyprland": (),
@@ -46,13 +65,31 @@ COMPONENT_SOURCES = {
     "btop": ("btop.theme",),
     "dunst": ("dunstrc",),
     "wofi-style": ("wofi-style.css",),
-    "waybar": ("style.css", "mocha.css"),
+    "waybar": ("style.css", "mocha.css", "capsule-active.svg", "capsule-hover.svg"),
     "power_panel": ("power-panel-style.css",),
     "user-panel": ("user-panel.css",),
     "desktop-icons": ("desktop-icons.css",),
     "wofi-apps": ("wofi-apps.css",),
     "wofi-context-menu": ("wofi-context-menu.css",),
-    "system-dialogs": ("system-dialogs.css",),
+    "system-dialogs": (
+        "system-dialogs.css", "polkit-qtquickcontrols.conf", "polkit-kdeglobals.conf",
+        "polkit-kde-colors.conf", "polkit-qt6ct.conf", "polkit-qt6ct-colors.conf",
+    ),
+    "wlogout": ("wlogout.css",),
+    "gtk": ("gtk-3.css", "gtk-4.css"),
+    "qt": ("qt6ct.conf", "qt6ct-colors.conf", "qt6ct-app-text.qss", "kdeglobals", "kde-colors.colors", "kvantum-selection.conf", "kvantum-mocha.kvconfig", "kvantum-mocha.svg"),
+}
+TEMPLATE_ALIASES = {
+    "kdeglobals": "kde-colors.ini", "kde-colors.colors": "kde-colors.ini",
+    "kvantum-selection.conf": "kvantum-selection.conf",
+    "kvantum-mocha.kvconfig": "kvantum-mocha.kvconfig",
+    "kvantum-mocha.svg": "kvantum-mocha.svg",
+}
+QT_DEFAULTS = {
+    "style": "kvantum",
+    "icon_theme": "breeze",
+    "standard_dialogs": "default",
+    "fixed_font": "monospace",
 }
 TOKEN = re.compile(r"\{\{(.*?)\}\}")
 CONDITIONAL = re.compile(
@@ -70,6 +107,54 @@ AUXILIARY_SOURCES = {
 
 
 def lookup(config, dotted, canonical=True):
+    if dotted.startswith("derived.shell_surfaces."):
+        role = dotted.removeprefix("derived.shell_surfaces.")
+        anchor_key = f"{role}_anchor"
+        if anchor_key not in SHELL_SURFACE_DEFAULTS:
+            raise KeyError(dotted)
+        surfaces = config.get("shell", {}).get("surfaces", {})
+        return derive_variant(
+            config["shell"]["background"],
+            surfaces.get("reference_background",
+                         SHELL_SURFACE_DEFAULTS["reference_background"]),
+            surfaces.get(anchor_key, SHELL_SURFACE_DEFAULTS[anchor_key]),
+        )
+    if dotted.startswith("derived.ui_surfaces."):
+        role = dotted.removeprefix("derived.ui_surfaces.")
+        if role.startswith(("qt_", "kv_")):
+            anchor_key = f"{role.removesuffix('_anchor')}_anchor"
+            # Qt/Kvantum retain their historical neutral ramp at the reference
+            # background; rotate each separately named tone for other backgrounds.
+            surfaces = config.get("ui", {}).get("surfaces", {})
+            if anchor_key not in UI_SURFACE_DEFAULTS:
+                raise KeyError(dotted)
+            return derive_variant(
+                config["ui"]["app_background"],
+                surfaces.get("reference_background",
+                             UI_SURFACE_DEFAULTS["reference_background"]),
+                surfaces.get(anchor_key, UI_SURFACE_DEFAULTS[anchor_key]),
+            )
+        role_anchors = {
+            "control": ("control_bg", "control_anchor"),
+            "input": ("control_bg", "input_anchor"),
+            "hover": ("hover", "hover_anchor"),
+            "pressed": ("control_bg", "pressed_anchor"),
+            "border": ("border", "border_anchor"),
+            "unfocused_border": ("border", "control_anchor"),
+        }
+        if role not in role_anchors:
+            raise KeyError(dotted)
+        override_key, anchor_key = role_anchors[role]
+        override = config.get("ui", {}).get(override_key, "global")
+        if not (isinstance(override, str) and override.lower() == "global"):
+            return override
+        surfaces = config.get("ui", {}).get("surfaces", {})
+        return derive_variant(
+            config["ui"]["app_background"],
+            surfaces.get("reference_background",
+                         UI_SURFACE_DEFAULTS["reference_background"]),
+            surfaces.get(anchor_key, UI_SURFACE_DEFAULTS[anchor_key]),
+        )
     tint_meta = config.get("_render_accent_tint")
     if canonical and tint_meta and dotted in {
         "derived.background.dialog_border", "derived.background.dialog_hover",
@@ -142,6 +227,19 @@ def render(text, config, canonical=True):
         expr = match.group(1)
         if expr == "home":
             return str(HOME)
+        if expr.startswith("qt:"):
+            role = expr[3:]
+            if role not in QT_DEFAULTS:
+                raise ValueError(f"rol Qt desconocido: {role}")
+            return str(config.get("qt", {}).get(role, QT_DEFAULTS[role]))
+        if expr.startswith("shell-accent-or:"):
+            role, fallback = expr[len("shell-accent-or:"):].split(",", 1)
+            accent = config.get("shell", {}).get(
+                "accent", config["color"]["accent"]
+            )
+            if accent.lower() == REFERENCE_ACCENT:
+                return fallback
+            return str(lookup(config, f"derived.shell_accent.{role}", canonical))
         if expr == "foot-blur":
             terminal_blur = lookup(config, "terminal.blur", canonical)
             global_blur = lookup(config, "blur.blur_enabled", canonical)
@@ -220,11 +318,25 @@ def render(text, config, canonical=True):
         if expr.startswith("rgbfn:"):
             color = lookup(config, expr[6:], canonical).lstrip("#")
             return "rgb(" + ", ".join(str(int(color[i:i+2], 16)) for i in (0, 2, 4)) + ")"
+        if expr.startswith("rgbn-fallback:"):
+            primary, fallback = expr[14:].split(",", 1)
+            color = lookup_fallback(config, primary, fallback, canonical).lstrip("#")
+            return ",".join(str(int(color[i:i+2], 16)) for i in (0, 2, 4))
+        if expr.startswith("rgbn:"):
+            color = lookup(config, expr[5:], canonical).lstrip("#")
+            return ",".join(str(int(color[i:i+2], 16)) for i in (0, 2, 4))
         if expr.startswith("rgb:"):
             color = lookup(config, expr[4:], canonical).lstrip("#")
             return ", ".join(str(int(color[i:i+2], 16)) for i in (0, 2, 4))
         if expr.startswith("ini:"):
             return lookup(config, expr[4:], canonical).lstrip("#")
+        if expr.startswith("bar-color:"):
+            return resolve_bar_color(
+                config, lookup(config, expr[len("bar-color:"):], canonical)
+            ).lstrip("#")
+        if expr.startswith("ini-fallback:"):
+            primary, fallback = expr[13:].split(",", 1)
+            return lookup_fallback(config, primary, fallback, canonical).lstrip("#")
         if expr.startswith("rgba0:"):
             color_key, alpha_key = expr[6:].split(",", 1)
             color = lookup(config, color_key, canonical).lstrip("#")
@@ -247,6 +359,31 @@ def render(text, config, canonical=True):
             return f"rgba({int(color[0:2], 16)}, {int(color[2:4], 16)}, {int(color[4:6], 16)}, {float(alpha):.2f})"
         if expr.startswith("hexalpha:"):
             return f"{round(float(lookup(config, expr[9:], canonical)) * 255):02X}"
+        if expr.startswith("bar-alpha:"):
+            try:
+                source = lookup(config, expr[len("bar-alpha:"):], canonical)
+            except KeyError:
+                source = "bar"
+            return f"{round(resolve_bar_alpha(config, source) * 255):02X}"
+        if expr == "bar-blur":
+            try:
+                value = lookup(config, "hyprland.bar_blur", canonical)
+            except KeyError:
+                value = False
+            if not isinstance(value, bool):
+                raise ValueError("hyprland.bar_blur debe ser true/false")
+            return str(value).lower()
+        if expr.startswith("hexalpha-fallback:"):
+            alpha_key, fallback_key = expr[len("hexalpha-fallback:"):].split(",", 1)
+            alpha = float(lookup_fallback(config, alpha_key, fallback_key, canonical))
+            if not 0.0 <= alpha <= 1.0:
+                raise ValueError(f"alpha fuera de rango: {alpha_key}")
+            return f"{round(alpha * 255):02X}"
+        if expr.startswith("kvantum-opacity:"):
+            alpha = float(lookup(config, expr[16:], canonical))
+            # Kvantum expects the percentage by which the window opacity is
+            # reduced; it caps the effective reduction at 90.
+            return str(max(0, min(90, round((1.0 - alpha) * 100))))
         value = lookup(config, expr, canonical)
         if isinstance(value, bool):
             return str(value).lower()
@@ -321,12 +458,12 @@ def foot_color_alpha_signature(text):
 def render_all(config, canonical):
     output = {}
     for name in SOURCES:
-        template = TEMPLATES / name
+        template = TEMPLATES / TEMPLATE_ALIASES.get(name, name)
         if not template.is_file():
             raise FileNotFoundError(f"falta plantilla: {template}")
         # Only migrated components opt into canonical lookup. All other existing
         # templates keep their raw legacy paths until their own migration step.
-        migrated = name in {"foot.ini", "foot-colors.ini", "btop.theme", "dunstrc", "wofi-style.css", "wofi-context-menu.css", "system-dialogs.css", "desktop-icons.css", "wofi-apps.css", "style.css", "mocha.css", "power-panel-style.css", "user-panel.css"}
+        migrated = name in {"foot.ini", "foot-colors.ini", "btop.theme", "dunstrc", "wofi-style.css", "wofi-context-menu.css", "system-dialogs.css", "wlogout.css", "desktop-icons.css", "wofi-apps.css", "style.css", "mocha.css", "capsule-active.svg", "capsule-hover.svg", "power-panel-style.css", "user-panel.css", "gtk-3.css", "gtk-4.css", "qt6ct.conf", "qt6ct-colors.conf", "qt6ct-app-text.qss", "kdeglobals", "kde-colors.colors"}
         render_config = config
         if name in {"foot.ini", "foot-colors.ini"}:
             render_config = copy.deepcopy(config)
@@ -350,9 +487,8 @@ def render_hyprland_theme(config):
     tint_meta = config.get("_render_accent_tint")
     source_surface0 = (tint_meta["source_surface0"] if tint_meta
                        else config["color"]["surface0"])
-    surface0 = derive_variant(
-        config["color"]["accent"], REFERENCE_ACCENT, source_surface0
-    )
+    shell_accent = config.get("shell", {}).get("accent", config["color"]["accent"])
+    surface0 = derive_variant(shell_accent, REFERENCE_ACCENT, source_surface0)
     if tint_meta:
         surface0 = accent_mix(surface0, tint_meta["accent"], tint_meta["strength"])
     theme_config["color"]["surface0"] = surface0
@@ -403,9 +539,13 @@ def render_waybar_modules(config):
     modules["pulseaudio"]["format"] = (
         span(icon_color("#f9e2af"), "{icon}") + ' ' + span(value_color("#f9e2af"), "{volume}%")
     )
-    modules["pulseaudio"]["format-muted"] = (
-        span(icon_color("#f9e2af"), "") + ' ' + span(value_color("#f9e2af"), "{volume}%")
-    )
+    muted_format = modules["pulseaudio"]["format-muted"]
+    muted_icon, separator, muted_value = muted_format.partition(" ")
+    modules["pulseaudio"]["format-muted"] = span(icon_color("#f9e2af"), muted_icon)
+    if separator:
+        modules["pulseaudio"]["format-muted"] += (
+            separator + span(value_color("#f9e2af"), muted_value)
+        )
     for key in ("format-wifi", "format-ethernet", "format-linked"):
         modules["network"][key] = span(icon_color("#89b4fa"), modules["network"][key])
     for key in ("format-disconnected", "format-disabled"):
@@ -573,6 +713,36 @@ def main():
         ap.error(f"salida fuera del área permitida: {out}")
     with args.config.expanduser().open("rb") as f:
         cfg = tomllib.load(f)
+    # Older profiles omit this opt-out; blur is enabled unless explicitly false.
+    cfg.setdefault("ui", {}).setdefault("gtk4_blur", True)
+    legacy_accent = cfg.get("color", {}).get("accent", REFERENCE_ACCENT)
+    cfg["ui"].setdefault("accent", legacy_accent)
+    surfaces = cfg.setdefault("ui", {}).setdefault("surfaces", {})
+    for key, default in UI_SURFACE_DEFAULTS.items():
+        surfaces.setdefault(key, default)
+    # Shell-specific window surface defaults preserve the historical color.base
+    # (#1e1e2e) and ui.alpha_window (0.90) appearance for older profiles.
+    cfg.setdefault("shell", {}).setdefault("background", "#1e1e2e")
+    cfg["shell"].setdefault("accent", legacy_accent)
+    cfg.setdefault("shell", {}).setdefault("alpha_window", 0.90)
+    cfg["shell"].setdefault("alpha_input", 0.80)
+    cfg["shell"].setdefault("alpha_hover", 0.80)
+    cfg["shell"].setdefault("alpha_tooltip", 0.98)
+    # Legacy profiles shared these UI values with Shell. Materialize equivalent
+    # Shell controls with their current effective values as defaults.
+    for key in (
+        "radius_panel_px", "radius_dunst_px", "radius_control_px",
+        "radius_wofi_window_px", "radius_apps_panel_px", "radius_apps_input_px",
+    ):
+        cfg["shell"].setdefault(key, cfg["ui"][key])
+    cfg["shell"].setdefault("font", cfg["ui"]["font"])
+    cfg["shell"].setdefault("font_size_apps_px", cfg["ui"]["font_size_apps_px"])
+    cfg["shell"].setdefault(
+        "font_size_dunst_px", cfg["ui"]["font_dunst_size_px"]
+    )
+    shell_surfaces = cfg["shell"].setdefault("surfaces", {})
+    for key, default in SHELL_SURFACE_DEFAULTS.items():
+        shell_surfaces.setdefault(key, default)
     try:
         validate_schema(cfg)
     except ValueError as error:
@@ -584,20 +754,21 @@ def main():
             for legacy, canonical, old_value, canonical_value in conflicts:
                 print(f"  {legacy}={old_value!r} -> {canonical}={canonical_value!r}", file=sys.stderr)
     for section, keys in {
-        "ui": ("colors", "alpha_window", "alpha_hover", "alpha_border", "alpha_terminal", "alpha_tooltip", "radius_panel_px", "radius_control_px", "border_width_px", "font", "font_size_base_px"),
+        "ui": ("colors", "alpha_window", "alpha_hover", "alpha_border", "alpha_terminal", "alpha_tooltip", "app_background", "radius_panel_px", "radius_control_px", "border_width_px", "font", "font_size_base_px"),
         "terminal": ("palette", "background", "foreground", "cursor", "selection", "selection_text", "ansi_follow_accent", "font", "pad", "blur", "ansi_regular0", "ansi_regular1", "ansi_regular2", "ansi_regular3", "ansi_regular4", "ansi_regular5", "ansi_regular6", "ansi_regular7", "ansi_bright0", "ansi_bright1", "ansi_bright2", "ansi_bright3", "ansi_bright4", "ansi_bright5", "ansi_bright6", "ansi_bright7"),
-        "btop": ("background",),
+        "btop": ("background", "cpu_box", "mem_box", "net_box", "proc_box", "div_line"),
         "blur": ("blur_enabled", "blur_size", "blur_passes"),
         "hyprland": ("bar_background", "bar_alpha", "window_opacity", "bar_overrides", "border_size", "border_angle", "rounding", "rounding_power", "bar_height", "bar_part_of_window", "bar_precedence_over_border", "bar_title_enabled", "bar_text_size", "bar_text_font", "bar_buttons_alignment", "bar_padding", "bar_button_padding", "button_size"),
-        "system_dialog": ("alpha", "entry_alpha", "button_alpha", "radius_px", "control_radius_px", "font", "font_fallback", "font_size_px"),
+        "system_dialog": ("background", "text", "alpha", "entry_alpha", "button_alpha", "radius_px", "control_radius_px", "font", "font_fallback", "font_size_px"),
     }.items():
         missing = [key for key in keys if key not in cfg.get(section, {})]
         if missing:
             ap.error(f"faltan claves [{section}]: {', '.join(missing)}")
     for section, allowed in {
-        "hyprland": ("bar_background", "bar_alpha", "window_opacity", "bar_overrides", "border_size", "border_angle", "rounding", "rounding_power", "bar_height", "bar_part_of_window", "bar_precedence_over_border", "bar_title_enabled", "bar_text_size", "bar_text_font", "bar_buttons_alignment", "bar_padding", "bar_button_padding", "button_size"),
+        "hyprland": ("bar_background", "bar_alpha", "bar_alpha_source", "bar_blur", "window_opacity", "bar_overrides", "border_size", "border_angle", "rounding", "rounding_power", "bar_height", "bar_part_of_window", "bar_precedence_over_border", "bar_title_enabled", "bar_text_size", "bar_text_font", "bar_buttons_alignment", "bar_padding", "bar_button_padding", "button_size"),
+        "qt": ("style", "icon_theme", "standard_dialogs", "fixed_font"),
         "terminal": ("palette", "background", "foreground", "cursor", "selection", "selection_text", "ansi_follow_accent", "font", "pad", "blur", "ansi_regular0", "ansi_regular1", "ansi_regular2", "ansi_regular3", "ansi_regular4", "ansi_regular5", "ansi_regular6", "ansi_regular7", "ansi_bright0", "ansi_bright1", "ansi_bright2", "ansi_bright3", "ansi_bright4", "ansi_bright5", "ansi_bright6", "ansi_bright7"),
-        "btop": ("background",),
+        "btop": ("background", "cpu_box", "mem_box", "net_box", "proc_box", "div_line"),
         "waybar": ("background", "alpha", "border", "border_alpha", "radius_px", "capsule_alpha", "capsule_border_alpha", "capsule_radius_px", "status_alpha", "status_border_alpha", "status_radius_px", "font", "border_enabled", "hover_alpha", "muted_alpha", "icon_mode", "icon_mono_color", "mono_values", "taskbar_style", "position", "popup_clearance_px"),
         "power_panel": ("background", "alpha", "border", "border_alpha", "radius_px", "tooltip_radius_px", "font", "hover", "hover_alpha", "active", "active_alpha", "text", "icon_poweroff", "icon_reboot", "icon_sleep", "icon_logout", "icon_mode", "icon_mono_color"),
         "user_panel": ("border_alpha", "hover_border_alpha", "active_alpha", "active_border_alpha", "separator_alpha", "disabled_alpha", "card_border_alpha", "scrollbar_alpha", "scrollbar_hover_alpha", "tooltip_border_alpha"),
@@ -607,6 +778,13 @@ def main():
         unknown = set(cfg.get(section, {})) - set(allowed)
         if unknown:
             ap.error(f"claves desconocidas [{section}]: {', '.join(sorted(unknown))}")
+    qt_config = cfg.get("qt", {})
+    for key, default in QT_DEFAULTS.items():
+        value = qt_config.get(key, default)
+        if not isinstance(value, str) or not value.strip():
+            ap.error(f"qt.{key} debe ser una cadena no vacía")
+    if qt_config.get("style", QT_DEFAULTS["style"]) not in {"kvantum", "kvantum-dark", "Fusion"}:
+        ap.error("qt.style debe ser kvantum, kvantum-dark o Fusion")
     if not isinstance(cfg.get("waybar", {}).get("border_enabled"), bool):
         ap.error("[waybar] border_enabled debe ser true/false")
     if cfg["waybar"].get("icon_mode") not in ("multicolor", "mono"):
@@ -615,7 +793,7 @@ def main():
         ap.error("waybar.mono_values debe ser true o false")
     if cfg["power_panel"].get("icon_mode") not in ("multicolor", "mono"):
         ap.error("power_panel.icon_mode debe ser 'multicolor' o 'mono'")
-    if cfg["waybar"].get("taskbar_style") not in (1, 2) or isinstance(cfg["waybar"].get("taskbar_style"), bool):
+    if not isinstance(cfg["waybar"].get("taskbar_style"), int) or isinstance(cfg["waybar"].get("taskbar_style"), bool) or cfg["waybar"]["taskbar_style"] not in (1, 2):
         ap.error("waybar.taskbar_style debe ser 1 (glifos) o 2 (iconos)")
     for section in ("waybar", "user_panel"):
         for key, value in cfg.get(section, {}).items():

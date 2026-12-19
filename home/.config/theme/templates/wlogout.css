@@ -1,0 +1,48 @@
+/* Generated from theme.toml; keep colors and opacity in the global theme. */
+window.background:not(#window):not(#context-root):not(#user-panel-window):not(#power-panel-window):not(#system-dialog):not(.desktop-icons-context-popup),
+window:not(#window):not(#context-root):not(#user-panel-window):not(#power-panel-window):not(#system-dialog):not(.desktop-icons-context-popup) {
+  background-color: {{rgba-css:shell.background,shell.alpha_window}};
+  border-radius: {{shell.radius_panel_px}}px;
+}
+
+window:not(#window):not(#context-root):not(#user-panel-window):not(#power-panel-window):not(#system-dialog) button {
+  border-radius: {{shell.radius_control_px}}px;
+  border: {{ui.border_width_px}}px solid {{rgba-css:derived.shell_accent.accent,ui.alpha_border}};
+  color: {{ui.app_text}};
+  text-decoration-color: {{ui.app_text}};
+  background-color: {{rgba-css:derived.shell_surfaces.surface0,shell.alpha_hover}};
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 25%;
+  box-shadow: none;
+}
+
+window:not(#window):not(#context-root):not(#user-panel-window):not(#power-panel-window):not(#system-dialog) button:hover {
+  background-color: {{rgba-css:derived.shell_accent.accent,shell.alpha_hover}};
+  border-color: {{derived.shell_accent.accent}};
+  outline-style: none;
+}
+
+#lock {
+  background-image: image(url("/usr/share/wlogout/icons/lock.png"), url("/usr/local/share/wlogout/icons/lock.png"));
+}
+
+#logout {
+  background-image: image(url("/usr/share/wlogout/icons/logout.png"), url("/usr/local/share/wlogout/icons/logout.png"));
+}
+
+#suspend {
+  background-image: image(url("/usr/share/wlogout/icons/suspend.png"), url("/usr/local/share/wlogout/icons/suspend.png"));
+}
+
+#hibernate {
+  background-image: image(url("/usr/share/wlogout/icons/hibernate.png"), url("/usr/local/share/wlogout/icons/hibernate.png"));
+}
+
+#shutdown {
+  background-image: image(url("/usr/share/wlogout/icons/shutdown.png"), url("/usr/local/share/wlogout/icons/shutdown.png"));
+}
+
+#reboot {
+  background-image: image(url("/usr/share/wlogout/icons/reboot.png"), url("/usr/local/share/wlogout/icons/reboot.png"));
+}

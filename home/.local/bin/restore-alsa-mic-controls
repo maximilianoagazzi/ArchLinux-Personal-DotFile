@@ -1,0 +1,177 @@
+#!/usr/bin/python3
+"""Restore only saved ALC897 Capture and Front Mic Boost controls."""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+STATE_FILE = Path("/var/lib/alsa/asound.state")
+CARD_ID = "Generic_1"
+STATE_CONTROLS = {
+    "Capture Volume": "Capture Volume",
+    "Front Mic Boost Volume": "Front Mic Boost Volume",
+}
+MIXER_CONTROLS = tuple(STATE_CONTROLS)
+
+
+def run(args):
+    return subprocess.run(args, text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, check=True).stdout
+
+
+def saved_values():
+    text = STATE_FILE.read_text(encoding="utf-8")
+    card = re.search(
+        rf"(?ms)^state\.{re.escape(CARD_ID)} \{{(.*?)(?=^state\.|\Z)", text
+    )
+    if not card:
+        raise RuntimeError(f"no state block for ALSA card {CARD_ID!r}")
+
+    result = {}
+    controls = re.finditer(r"(?ms)^\tcontrol\.\d+ \{\n(.*?)(?=^\t\})", card.group(1))
+    for match in controls:
+        body = match.group(1)
+        name = re.search(r"(?m)^\t\tname '([^']+)'$", body)
+        if not name or name.group(1) not in STATE_CONTROLS:
+            continue
+        index = re.search(r"(?m)^\t\tindex (\d+)$", body)
+        if index and int(index.group(1)) != 0:
+            continue
+        values = sorted(
+            (int(i), tuple(int(v) for v in raw.split(",")))
+            for i, raw in re.findall(r"(?m)^\t\tvalue\.(\d+) ([\d,]+)$", body)
+        )
+        if len(values) != 2 or [i for i, _ in values] != [0, 1]:
+            raise RuntimeError(f"unexpected saved channel values for {name.group(1)}")
+        result[name.group(1)] = tuple(v[0] for _, v in values)
+
+    missing = set(STATE_CONTROLS) - result.keys()
+    if missing:
+        raise RuntimeError(f"missing saved mixer control(s): {', '.join(sorted(missing))}")
+    return result
+
+
+def card_number():
+    matches = []
+    for path in Path("/proc/asound").glob("card*/id"):
+        if path.read_text(encoding="utf-8").strip() == CARD_ID:
+            matches.append(path.parent.name.removeprefix("card"))
+    if len(matches) != 1:
+        raise RuntimeError(f"expected one ALSA card {CARD_ID}, found {matches}")
+    return matches[0]
+
+
+def wait_for_wireplumber_source(card):
+    device = Path(f"/sys/class/sound/card{card}/device").resolve()
+    pci_addresses = [part for part in device.parts
+                     if re.fullmatch(r"\d{4}:\d{2}:\d{2}\.\d", part)]
+    if not pci_addresses:
+        raise RuntimeError(f"could not identify PCI address for ALSA card {CARD_ID}")
+    # The sysfs path also contains its bridge; the last address is the HDA
+    # controller that WirePlumber exposes as the ALSA card.
+    pci = pci_addresses[-1]
+    node = f"alsa_input.pci-{pci.replace(':', '_')}.analog-stereo"
+    deadline = time.monotonic() + 45
+    consecutive = 0
+    while time.monotonic() < deadline:
+        try:
+            status = run(["/usr/bin/wpctl", "status", "-n"])
+        except (OSError, subprocess.CalledProcessError):
+            status = ""
+        if "WirePlumber" in status and node in status:
+            consecutive += 1
+            if consecutive >= 2:
+                print(f"PipeWire/WirePlumber ready; source present: {node}")
+                return
+        else:
+            consecutive = 0
+        time.sleep(1)
+    raise RuntimeError(f"timed out waiting for WirePlumber source {node}")
+
+
+def mixer_snapshot(card):
+    output = run(["/usr/bin/amixer", "-c", card, "contents"])
+    snapshot = {}
+    for block in re.split(r"(?m)(?=^numid=)", output):
+        name = re.search(r"name='([^']+)'", block)
+        iface = re.search(r"iface=([^,]+)", block)
+        index = re.search(r",index=(\d+)", block)
+        values = re.search(r"(?m)^\s*: values=([^\n]+)", block)
+        if name and iface and values:
+            key = (iface.group(1), name.group(1),
+                   int(index.group(1)) if index else 0)
+            snapshot[key] = values.group(1).strip()
+    return snapshot
+
+
+def cset(card, name, values):
+    run(["/usr/bin/amixer", "-c", card, "cset", f"name={name}",
+         ",".join(str(value) for value in values)])
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--now", action="store_true",
+        help="restore immediately without waiting for the WirePlumber source",
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true",
+        help="show target values without changing mixer controls",
+    )
+    args = parser.parse_args()
+
+    targets = saved_values()
+    card = card_number()
+    if not args.now:
+        wait_for_wireplumber_source(card)
+    before = mixer_snapshot(card)
+    expected_keys = {("MIXER", name, 0) for name in MIXER_CONTROLS}
+
+    print(f"ALSA card {CARD_ID} (card {card}); saved values from {STATE_FILE}:")
+    for name, values in targets.items():
+        key = ("MIXER", name, 0)
+        print(f"  {name}: current={before.get(key, 'missing')} target={','.join(map(str, values))}")
+        if key not in before:
+            raise RuntimeError(f"mixer control unavailable: {name}")
+    if args.dry_run:
+        print("Dry run: no mixer controls changed.")
+        return
+
+    original_targets = {key: before[key] for key in expected_keys}
+    try:
+        for name, values in targets.items():
+            cset(card, name, values)
+    except Exception:
+        # Avoid leaving only one of the two requested controls restored.
+        for name in MIXER_CONTROLS:
+            key = ("MIXER", name, 0)
+            raw = original_targets[key]
+            cset(card, name, tuple(int(value) for value in raw.split(",")))
+        raise
+
+    after = mixer_snapshot(card)
+    unexpected = [
+        key for key in before.keys() | after.keys()
+        if before.get(key) != after.get(key) and key not in expected_keys
+    ]
+    for name, values in targets.items():
+        key = ("MIXER", name, 0)
+        actual = tuple(int(value) for value in after.get(key, "").split(","))
+        if actual != values:
+            raise RuntimeError(f"{name} did not reach saved value {values}: got {actual}")
+        print(f"  verified {name}: {','.join(map(str, actual))}")
+    if unexpected:
+        raise RuntimeError("unexpected mixer control changes: " +
+                           ", ".join(f"{name}[{index}]" for _, name, index in unexpected))
+    print("Unrelated ALSA mixer controls unchanged.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print(f"restore-alsa-mic-controls: {error}", file=sys.stderr)
+        raise SystemExit(1)

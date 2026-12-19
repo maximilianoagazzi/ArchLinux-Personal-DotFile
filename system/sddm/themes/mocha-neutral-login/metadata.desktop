@@ -9,3 +9,4 @@ MainScript=Main.qml
 ConfigFile=theme.conf
 Theme-Id=mocha-neutral-login
 Theme-API=2.0
+QtVersion=6

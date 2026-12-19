@@ -76,6 +76,8 @@ typedef struct {
     GtkWidget *window;
     GtkWidget *fixed;
     GtkCssProvider *css;
+    GtkCssProvider *theme_css;
+    GtkCssProvider *system_dialog_css;
 
     GPtrArray *items;
     DesktopItem *selected_item;
@@ -88,6 +90,7 @@ typedef struct {
     char *hypr_socket_path;
     int lock_fd;
     GFileMonitor *desktop_monitor;
+    GFileMonitor *assignments_monitor;
     GFileMonitor *hypr_monitor;
     guint hypr_check_source;
     guint reload_source;
@@ -108,10 +111,20 @@ typedef struct {
     int last_layout_height;
 
     GHashTable *positions;       /* filename crudo -> GridPos */
+    GHashTable *assignments;     /* filename -> set(output) */
     char *positions_path;
+    char *assignments_path;
+    char *output_name;
+    GdkMonitor *monitor;
+    int monitor_x;
+    int monitor_y;
+    int monitor_width;
+    int monitor_height;
     char *profile_path;
     SizeProfile profile;
     gboolean positions_need_save;
+    gboolean assign_new_to_cursor;
+    gboolean assignments_need_save;
     int grid_cols;
     int grid_rows;
 
@@ -128,6 +141,8 @@ typedef enum {
     MENU_OPEN,
     MENU_RENAME,
     MENU_TRASH,
+    MENU_MOVE_OUTPUT,
+    MENU_REMOVE_OUTPUT,
     MENU_OPEN_TERMINAL,
     MENU_NEW_FOLDER,
     MENU_REFRESH,
@@ -135,6 +150,14 @@ typedef enum {
 } MenuAction;
 
 static App *app = NULL;
+
+static gboolean load_assignments(App *a);
+static gboolean save_assignments(App *a);
+static gboolean assignment_has(App *a, const char *filename, const char *output);
+static gboolean assignment_add(App *a, const char *filename, const char *output);
+static gboolean assignment_remove(App *a, const char *filename, const char *output);
+static void ensure_item_assignments(App *a, gboolean new_items_to_cursor);
+static void schedule_reload(App *a);
 
 static void app_cleanup(App *a);
 static void free_item(gpointer data);
@@ -211,7 +234,7 @@ static gboolean process_is_our_binary(pid_t pid) {
     gboolean ours = FALSE;
     if (target) {
         char *base = g_path_get_basename(target);
-        ours = g_strcmp0(base, APP_NAME) == 0;
+        ours = g_strcmp0(base, "desktop-icons-instance") == 0;
         g_free(base);
     }
     g_free(target);
@@ -251,7 +274,30 @@ static void terminate_pid(pid_t pid) {
     kill(pid, SIGKILL);
 }
 
-static void kill_stale_instances(void) {
+static char *read_process_output_name(pid_t pid) {
+    char *path = g_strdup_printf("/proc/%ld/cmdline", (long)pid);
+    char *contents = NULL;
+    gsize length = 0;
+    if (!g_file_get_contents(path, &contents, &length, NULL)) {
+        g_free(path);
+        return NULL;
+    }
+    g_free(path);
+    char *result = NULL;
+    for (gsize i = 0; i < length;) {
+        const char *arg = contents + i;
+        gsize arg_length = strlen(arg);
+        if (g_strcmp0(arg, "--output") == 0 && i + arg_length + 1 < length) {
+            result = g_strdup(contents + i + arg_length + 1);
+            break;
+        }
+        i += arg_length + 1;
+    }
+    g_free(contents);
+    return result;
+}
+
+static void kill_stale_instances(const char *wanted_output) {
     GDir *proc = g_dir_open("/proc", 0, NULL);
     if (!proc)
         return;
@@ -272,7 +318,9 @@ static void kill_stale_instances(void) {
         if (!read_process_signature(pid, &sig) || !sig) {
             kill_it = TRUE;
         } else if (g_strcmp0(sig, g_getenv("HYPRLAND_INSTANCE_SIGNATURE")) == 0) {
-            kill_it = TRUE;
+            char *other_output = read_process_output_name(pid);
+            kill_it = g_strcmp0(other_output, wanted_output) == 0;
+            g_free(other_output);
         } else {
             char *other_socket = hypr_socket_path_for_signature(sig);
             if (!g_file_test(other_socket, G_FILE_TEST_EXISTS))
@@ -307,9 +355,12 @@ static gboolean ensure_single_instance(App *a) {
     if (!a->runtime_dir)
         return FALSE;
 
-    char *startup_name = g_strdup_printf("startup-%s.lock", signature);
-    char *instance_name = g_strdup_printf("instance-%s.lock", signature);
-    char *pid_name = g_strdup_printf("instance-%s.pid", signature);
+    char *startup_name = g_strdup_printf("startup-%s-%s.lock", signature,
+                                         a->output_name);
+    char *instance_name = g_strdup_printf("instance-%s-%s.lock", signature,
+                                          a->output_name);
+    char *pid_name = g_strdup_printf("instance-%s-%s.pid", signature,
+                                     a->output_name);
     a->startup_lock_path = g_build_filename(a->runtime_dir, startup_name, NULL);
     a->lock_path = g_build_filename(a->runtime_dir, instance_name, NULL);
     a->pid_path = g_build_filename(a->runtime_dir, pid_name, NULL);
@@ -328,7 +379,7 @@ static gboolean ensure_single_instance(App *a) {
         return FALSE;
     }
 
-    kill_stale_instances();
+    kill_stale_instances(a->output_name);
 
     int lock_fd = g_open(a->lock_path, O_CREAT | O_RDWR, 0600);
     if (lock_fd < 0) {
@@ -509,6 +560,334 @@ static gboolean positions_equal(GHashTable *left, GHashTable *right) {
             return FALSE;
     }
     return TRUE;
+}
+
+static gboolean json_int_member(const char *object, const char *name, int *value) {
+    char *pattern = g_strdup_printf("\"%s\"[[:space:]]*:[[:space:]]*(-?[0-9]+)", name);
+    GRegex *regex = g_regex_new(pattern, 0, 0, NULL);
+    GMatchInfo *match = NULL;
+    gboolean found = g_regex_match(regex, object, 0, &match);
+    if (found) {
+        char *text = g_match_info_fetch(match, 1);
+        *value = (int)g_ascii_strtoll(text, NULL, 10);
+        g_free(text);
+    }
+    g_match_info_free(match);
+    g_regex_unref(regex);
+    g_free(pattern);
+    return found;
+}
+
+static gboolean get_output_geometry(const char *output, GdkRectangle *geometry) {
+    char *json = NULL;
+    gint status = 0;
+    char *argv[] = { (char *)"/usr/bin/hyprctl", (char *)"monitors",
+                     (char *)"-j", NULL };
+    if (!g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL,
+                      &json, NULL, &status, NULL) ||
+        !g_spawn_check_wait_status(status, NULL) || !json)
+        return FALSE;
+
+    char *needle = g_strdup_printf("\"name\":\"%s\"", output);
+    char *found = strstr(json, needle);
+    if (!found) {
+        g_free(needle);
+        needle = g_strdup_printf("\"name\": \"%s\"", output);
+        found = strstr(json, needle);
+    }
+    gboolean ok = FALSE;
+    if (found) {
+        char *start = found;
+        while (start > json && *start != '{')
+            start--;
+        char *end = strchr(found, '}');
+        if (end) {
+            char saved = end[1];
+            end[1] = '\0';
+            ok = json_int_member(start, "x", &geometry->x)
+                && json_int_member(start, "y", &geometry->y)
+                && json_int_member(start, "width", &geometry->width)
+                && json_int_member(start, "height", &geometry->height);
+            end[1] = saved;
+        }
+    }
+    g_free(needle);
+    g_free(json);
+    return ok && geometry->width > 0 && geometry->height > 0;
+}
+
+static GPtrArray *connected_outputs(void) {
+    GPtrArray *outputs = g_ptr_array_new_with_free_func(g_free);
+    char *text = NULL;
+    gint status = 0;
+    char *argv[] = { (char *)"/usr/bin/hyprctl", (char *)"monitors", NULL };
+    if (!g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL,
+                      &text, NULL, &status, NULL) ||
+        !g_spawn_check_wait_status(status, NULL) || !text) {
+        g_free(text);
+        return outputs;
+    }
+    gchar **lines = g_strsplit(text, "\n", -1);
+    for (guint i = 0; lines[i]; i++) {
+        if (!g_str_has_prefix(lines[i], "Monitor "))
+            continue;
+        char *name = lines[i] + strlen("Monitor ");
+        char *end = strchr(name, ' ');
+        if (!end)
+            continue;
+        *end = '\0';
+        g_ptr_array_add(outputs, g_strdup(name));
+    }
+    g_strfreev(lines);
+    g_free(text);
+    return outputs;
+}
+
+static char *output_under_cursor(void) {
+    char *position = NULL;
+    gint status = 0;
+    char *argv[] = { (char *)"/usr/bin/hyprctl", (char *)"cursorpos", NULL };
+    if (!g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL,
+                      &position, NULL, &status, NULL) ||
+        !g_spawn_check_wait_status(status, NULL) || !position) {
+        g_free(position);
+        return NULL;
+    }
+    int x = 0, y = 0;
+    gboolean parsed = sscanf(position, "%d, %d", &x, &y) == 2;
+    g_free(position);
+    if (!parsed)
+        return NULL;
+    char *json = NULL;
+    status = 0;
+    char *monitors_argv[] = { (char *)"/usr/bin/hyprctl", (char *)"monitors",
+                              (char *)"-j", NULL };
+    if (!g_spawn_sync(NULL, monitors_argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL,
+                      &json, NULL, &status, NULL) ||
+        !g_spawn_check_wait_status(status, NULL) || !json) {
+        g_free(json);
+        return NULL;
+    }
+    char *result = NULL;
+    char *cursor = json;
+    while ((cursor = strstr(cursor, "\"name\"")) != NULL) {
+        char *colon = strchr(cursor, ':');
+        char *quote = colon ? strchr(colon, '"') : NULL;
+        if (!quote)
+            break;
+        char *name_end = strchr(quote + 1, '"');
+        if (!name_end)
+            break;
+        char *name = g_strndup(quote + 1, name_end - quote - 1);
+        char *object_start = cursor;
+        while (object_start > json && *object_start != '{')
+            object_start--;
+        char *object_end = strchr(name_end, '}');
+        if (object_end) {
+            char saved = object_end[1];
+            object_end[1] = '\0';
+            GdkRectangle rect = { 0 };
+            gboolean valid = json_int_member(object_start, "x", &rect.x)
+                && json_int_member(object_start, "y", &rect.y)
+                && json_int_member(object_start, "width", &rect.width)
+                && json_int_member(object_start, "height", &rect.height);
+            object_end[1] = saved;
+            if (valid && x >= rect.x && x < rect.x + rect.width
+                && y >= rect.y && y < rect.y + rect.height) {
+                result = name;
+                break;
+            }
+        }
+        g_free(name);
+        cursor = name_end + 1;
+    }
+    g_free(json);
+    return result;
+}
+
+static gboolean output_is_connected(const char *output) {
+    GPtrArray *outputs = connected_outputs();
+    gboolean found = FALSE;
+    for (guint i = 0; i < outputs->len; i++) {
+        if (g_strcmp0(output, g_ptr_array_index(outputs, i)) == 0) {
+            found = TRUE;
+            break;
+        }
+    }
+    g_ptr_array_free(outputs, TRUE);
+    return found;
+}
+
+static GHashTable *assignment_outputs_new(void) {
+    return g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+}
+
+static gboolean assignment_table_has(GHashTable *assignments,
+                                     const char *filename,
+                                     const char *output) {
+    GHashTable *outputs = assignments
+        ? g_hash_table_lookup(assignments, filename) : NULL;
+    return outputs && g_hash_table_contains(outputs, output);
+}
+
+static void assignment_table_add(GHashTable *assignments,
+                                 const char *filename,
+                                 const char *output) {
+    if (!assignments || !filename || !*filename || !output || !*output)
+        return;
+    GHashTable *outputs = g_hash_table_lookup(assignments, filename);
+    if (!outputs) {
+        outputs = assignment_outputs_new();
+        g_hash_table_insert(assignments, g_strdup(filename), outputs);
+    }
+    g_hash_table_add(outputs, g_strdup(output));
+}
+
+static gboolean assignment_table_remove(GHashTable *assignments,
+                                        const char *filename,
+                                        const char *output) {
+    GHashTable *outputs = assignments
+        ? g_hash_table_lookup(assignments, filename) : NULL;
+    if (!outputs || !g_hash_table_remove(outputs, output))
+        return FALSE;
+    if (g_hash_table_size(outputs) == 0)
+        g_hash_table_remove(assignments, filename);
+    return TRUE;
+}
+
+static gboolean load_assignments(App *a) {
+    if (!a || !a->assignments_path || !a->assignments)
+        return FALSE;
+    char *contents = NULL;
+    if (!g_file_get_contents(a->assignments_path, &contents, NULL, NULL))
+        return FALSE;
+    GHashTable *parsed = g_hash_table_new_full(
+        g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_hash_table_destroy);
+    gchar **lines = g_strsplit(contents, "\n", -1);
+    gboolean legacy = lines[0]
+        && g_strcmp0(lines[0], "desktop-icons-assignments-v1") == 0;
+    gboolean valid = legacy
+        || (lines[0] && g_strcmp0(lines[0], "desktop-icons-assignments-v2") == 0);
+    for (guint i = 1; valid && lines[i] && *lines[i]; i++) {
+        gchar **fields = g_strsplit(lines[i], "\t", 2);
+        char *filename = g_strv_length(fields) == 2
+            ? unescape_filename(fields[0]) : NULL;
+        if (!filename || !*fields[1]) {
+            g_free(filename);
+            valid = FALSE;
+        } else {
+            assignment_table_add(parsed, filename, fields[1]);
+            g_free(filename);
+        }
+        g_strfreev(fields);
+    }
+    g_strfreev(lines);
+    g_free(contents);
+    if (!valid) {
+        g_hash_table_destroy(parsed);
+        g_printerr("%s: archivo de asignaciones inválido: %s\n",
+                   APP_NAME, a->assignments_path);
+        return FALSE;
+    }
+    g_hash_table_destroy(a->assignments);
+    a->assignments = parsed;
+    a->assignments_need_save = legacy;
+    return TRUE;
+}
+
+static gboolean save_assignments(App *a) {
+    if (!a || !a->assignments_path || !a->assignments)
+        return FALSE;
+    char *lock_path = g_strconcat(a->assignments_path, ".lock", NULL);
+    int lock_fd = g_open(lock_path, O_CREAT | O_RDWR, 0600);
+    g_free(lock_path);
+    if (lock_fd < 0 || flock(lock_fd, LOCK_EX) != 0) {
+        if (lock_fd >= 0)
+            close(lock_fd);
+        return FALSE;
+    }
+    GString *contents = g_string_new("desktop-icons-assignments-v2\n");
+    GList *names = g_hash_table_get_keys(a->assignments);
+    names = g_list_sort(names, (GCompareFunc)g_strcmp0);
+    for (GList *link = names; link; link = link->next) {
+        const char *filename = link->data;
+        char *escaped = escape_filename(filename);
+        GHashTable *outputs = g_hash_table_lookup(a->assignments, filename);
+        GList *output_names = g_hash_table_get_keys(outputs);
+        output_names = g_list_sort(output_names, (GCompareFunc)g_strcmp0);
+        for (GList *output = output_names; output; output = output->next) {
+            g_string_append_printf(contents, "%s\t%s\n", escaped,
+                                   (const char *)output->data);
+        }
+        g_list_free(output_names);
+        g_free(escaped);
+    }
+    g_list_free(names);
+    char *tmp = g_strdup_printf("%s.tmp.%ld", a->assignments_path, (long)getpid());
+    gboolean ok = g_file_set_contents(tmp, contents->str, contents->len, NULL);
+    if (ok) {
+        g_chmod(tmp, 0600);
+        ok = g_rename(tmp, a->assignments_path) == 0;
+    }
+    if (!ok)
+        g_unlink(tmp);
+    g_free(tmp);
+    g_string_free(contents, TRUE);
+    flock(lock_fd, LOCK_UN);
+    close(lock_fd);
+    a->assignments_need_save = !ok;
+    return ok;
+}
+
+static gboolean assignment_has(App *a, const char *filename, const char *output) {
+    return a && assignment_table_has(a->assignments, filename, output);
+}
+
+static gboolean assignment_add(App *a, const char *filename, const char *output) {
+    if (!a || assignment_has(a, filename, output))
+        return FALSE;
+    assignment_table_add(a->assignments, filename, output);
+    a->assignments_need_save = TRUE;
+    return TRUE;
+}
+
+static gboolean assignment_remove(App *a, const char *filename, const char *output) {
+    if (!a || !assignment_table_remove(a->assignments, filename, output))
+        return FALSE;
+    a->assignments_need_save = TRUE;
+    return TRUE;
+}
+
+static void ensure_item_assignments(App *a, gboolean new_items_to_cursor) {
+    if (!a || !a->items || !a->assignments)
+        return;
+    load_assignments(a);
+    char *cursor_output = new_items_to_cursor ? output_under_cursor() : NULL;
+    gboolean changed = a->assignments_need_save;
+    GHashTable *present = g_hash_table_new(g_str_hash, g_str_equal);
+    for (guint i = 0; i < a->items->len; i++) {
+        DesktopItem *item = g_ptr_array_index(a->items, i);
+        g_hash_table_add(present, item->filename);
+        if (g_hash_table_contains(a->assignments, item->filename))
+            continue;
+        const char *destination = cursor_output && *cursor_output
+            ? cursor_output : "HDMI-A-1";
+        assignment_table_add(a->assignments, item->filename, destination);
+        changed = TRUE;
+    }
+    GHashTableIter iter;
+    gpointer key;
+    g_hash_table_iter_init(&iter, a->assignments);
+    while (g_hash_table_iter_next(&iter, &key, NULL)) {
+        if (!g_hash_table_contains(present, key)) {
+            g_hash_table_iter_remove(&iter);
+            changed = TRUE;
+        }
+    }
+    g_hash_table_destroy(present);
+    if (changed || a->assignments_need_save)
+        save_assignments(a);
+    g_free(cursor_output);
 }
 
 static gboolean load_positions(App *a) {
@@ -894,6 +1273,57 @@ static void select_item(App *a, DesktopItem *item) {
     }
 }
 
+static gboolean desktop_arg_has_field_code(const char *argument) {
+    if (!argument)
+        return FALSE;
+    for (const char *p = argument; p[0] && p[1]; p++) {
+        if (p[0] == '%' && strchr("fFuUdDnNickvm", p[1]))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static gboolean launch_terminal_desktop_item(DesktopItem *item, GError **error) {
+    GDesktopAppInfo *desktop = G_DESKTOP_APP_INFO(item->app_info);
+    char *exec = g_desktop_app_info_get_string(desktop, "Exec");
+    if (!exec || !*exec) {
+        g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+                            "la entrada no contiene un Exec utilizable");
+        g_free(exec);
+        return FALSE;
+    }
+
+    gint argc = 0;
+    char **argv = NULL;
+    if (!g_shell_parse_argv(exec, &argc, &argv, error)) {
+        g_free(exec);
+        return FALSE;
+    }
+    g_free(exec);
+
+    GPtrArray *command = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(command, g_strdup("/usr/bin/foot"));
+    g_ptr_array_add(command, g_strdup("-e"));
+    for (gint i = 0; i < argc; i++) {
+        if (!desktop_arg_has_field_code(argv[i]))
+            g_ptr_array_add(command, g_strdup(argv[i]));
+    }
+    g_strfreev(argv);
+
+    if (command->len == 2) {
+        g_ptr_array_unref(command);
+        g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+                            "la entrada no contiene un comando ejecutable");
+        return FALSE;
+    }
+
+    g_ptr_array_add(command, NULL);
+    gboolean launched = g_spawn_async(NULL, (gchar **)command->pdata, NULL,
+                                      G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, error);
+    g_ptr_array_unref(command);
+    return launched;
+}
+
 static void activate_item(App *a, DesktopItem *item) {
     (void)a;
     GError *error = NULL;
@@ -903,18 +1333,26 @@ static void activate_item(App *a, DesktopItem *item) {
             g_printerr("%s: no se pudo interpretar %s\n", APP_NAME, item->path);
             return;
         }
-        if (!g_app_info_launch(item->app_info, NULL, NULL, &error)) {
+        gboolean launched = FALSE;
+        if (G_IS_DESKTOP_APP_INFO(item->app_info) &&
+            g_desktop_app_info_get_boolean(G_DESKTOP_APP_INFO(item->app_info), "Terminal")) {
+            launched = launch_terminal_desktop_item(item, &error);
+        } else {
+            launched = g_app_info_launch(item->app_info, NULL, NULL, &error);
+        }
+        if (!launched) {
             g_printerr("%s: no se pudo lanzar %s: %s\n", APP_NAME, item->name,
                        error ? error->message : "error desconocido");
         }
     } else if (item->kind == ITEM_DIRECTORY) {
-        gchar *dolphin = g_strdup("dolphin");
-        gchar *argv[] = { dolphin, item->path, NULL };
-        if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, &error)) {
-            g_printerr("%s: no se pudo abrir %s con dolphin: %s\n", APP_NAME, item->path,
+        gchar *argv[] = { (gchar *)"/usr/bin/nautilus", (gchar *)"--new-window",
+                          item->path, NULL };
+        if (!g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH,
+                           NULL, NULL, NULL, &error)) {
+            g_printerr("%s: no se pudo abrir %s en una ventana nueva de Archivos: %s\n",
+                       APP_NAME, item->path,
                        error ? error->message : "error desconocido");
         }
-        g_free(dolphin);
     } else {
         char *uri = g_filename_to_uri(item->path, NULL, &error);
         if (!uri) {
@@ -929,6 +1367,17 @@ static void activate_item(App *a, DesktopItem *item) {
     g_clear_error(&error);
 }
 
+static void prepare_system_dialog(GtkWidget *dialog) {
+    gtk_widget_set_name(dialog, "system-dialog");
+    GdkScreen *screen = gtk_widget_get_screen(dialog);
+    GdkVisual *visual = screen ? gdk_screen_get_rgba_visual(screen) : NULL;
+    if (visual) {
+        gtk_widget_set_visual(dialog, visual);
+        /* Do not set app-paintable here: it suppresses the CSS window
+         * background, leaving only the entry/button surfaces painted. */
+    }
+}
+
 static gboolean run_rename_dialog(App *a, const char *path, gboolean create_folder) {
     char *basename = g_path_get_basename(path);
     GtkWidget *dialog = gtk_dialog_new_with_buttons(
@@ -937,6 +1386,7 @@ static gboolean run_rename_dialog(App *a, const char *path, gboolean create_fold
         "Cancelar", GTK_RESPONSE_CANCEL,
         create_folder ? "Crear" : "Renombrar", GTK_RESPONSE_ACCEPT,
         NULL);
+    prepare_system_dialog(dialog);
     gtk_window_set_type_hint(GTK_WINDOW(dialog), GDK_WINDOW_TYPE_HINT_DIALOG);
     gtk_window_set_default_size(GTK_WINDOW(dialog), 440, 145);
     gtk_window_set_resizable(GTK_WINDOW(dialog), FALSE);
@@ -984,6 +1434,7 @@ static gboolean run_rename_dialog(App *a, const char *path, gboolean create_fold
                 GtkWidget *message = gtk_message_dialog_new(GTK_WINDOW(dialog), GTK_DIALOG_MODAL,
                     GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE, "%s",
                     error ? error->message : "No se pudo completar la operación.");
+                prepare_system_dialog(message);
                 gtk_dialog_run(GTK_DIALOG(message));
                 gtk_widget_destroy(message);
             }
@@ -1323,6 +1774,27 @@ static void on_menu_action(GtkMenuItem *menu_item, gpointer user_data) {
         return;
     }
 
+    if ((action == MENU_MOVE_OUTPUT || action == MENU_REMOVE_OUTPUT) && target_path) {
+        const char *destination = g_object_get_data(G_OBJECT(menu_item),
+                                                     "desktop-icons-output");
+        char *filename = g_path_get_basename(target_path);
+        load_assignments(a);
+        if (action == MENU_REMOVE_OUTPUT) {
+            assignment_remove(a, filename, a->output_name);
+            if (!g_hash_table_contains(a->assignments, filename))
+                g_unlink(target_path);
+        } else if (destination && *destination) {
+            assignment_remove(a, filename, a->output_name);
+            assignment_add(a, filename, destination);
+            save_assignments(a);
+        }
+        save_assignments(a);
+        schedule_reload(a);
+        g_free(filename);
+        g_free(target_path);
+        return;
+    }
+
     if (action == MENU_OPEN && target_path) {
         for (guint i = 0; i < a->items->len; i++) {
             DesktopItem *item = g_ptr_array_index(a->items, i);
@@ -1455,10 +1927,35 @@ static void show_context_menu(App *a, DesktopItem *item, GdkEventButton *event) 
     GtkWidget *menu = gtk_menu_new();
     a->active_menu = menu;
     gtk_widget_set_name(menu, "desktop-context-menu");
+    GtkWidget *popup_window = gtk_widget_get_parent(menu);
+    if (popup_window && GTK_IS_WINDOW(popup_window))
+        gtk_style_context_add_class(
+            gtk_widget_get_style_context(popup_window),
+            "desktop-icons-context-popup");
     if (item) {
         g_object_set_data_full(G_OBJECT(menu), "desktop-icons-target", g_strdup(item->path), g_free);
         append_menu_item(menu, "Abrir", MENU_OPEN);
         append_menu_item(menu, "Renombrar", MENU_RENAME);
+        GPtrArray *outputs = connected_outputs();
+        for (guint i = 0; i < outputs->len; i++) {
+            const char *output = g_ptr_array_index(outputs, i);
+            if (g_strcmp0(output, a->output_name) == 0)
+                continue;
+            gboolean already_there = assignment_has(a, item->filename, output);
+            char *label = already_there
+                ? g_strdup_printf("Quitar de %s", a->output_name)
+                : g_strdup_printf("Mover a %s", output);
+            GtkWidget *move_item = append_menu_item(
+                menu, label, already_there ? MENU_REMOVE_OUTPUT : MENU_MOVE_OUTPUT);
+            g_object_set_data_full(G_OBJECT(move_item), "desktop-icons-output",
+                                   g_strdup(output), g_free);
+            g_free(label);
+        }
+        g_ptr_array_free(outputs, TRUE);
+        GtkWidget *remove_item = append_menu_item(
+            menu, "Quitar de este monitor", MENU_REMOVE_OUTPUT);
+        g_object_set_data_full(G_OBJECT(remove_item), "desktop-icons-output",
+                               g_strdup(a->output_name), g_free);
         append_menu_item(menu, "Mover a la papelera", MENU_TRASH);
     } else {
         append_view_submenu(menu, a);
@@ -1876,6 +2373,29 @@ static void load_items(App *a) {
     }
     g_dir_close(dir);
 
+    ensure_item_assignments(a, a->assign_new_to_cursor);
+    a->assign_new_to_cursor = FALSE;
+    for (gint i = (gint)a->items->len - 1; i >= 0; i--) {
+        DesktopItem *item = g_ptr_array_index(a->items, (guint)i);
+        GHashTable *outputs = g_hash_table_lookup(a->assignments, item->filename);
+        gboolean output_present = FALSE;
+        gboolean visible = outputs
+            && g_hash_table_contains(outputs, a->output_name);
+        if (outputs) {
+            GHashTableIter outputs_iter;
+            gpointer output_key;
+            g_hash_table_iter_init(&outputs_iter, outputs);
+            while (g_hash_table_iter_next(&outputs_iter, &output_key, NULL)) {
+                if (output_is_connected(output_key))
+                    output_present = TRUE;
+            }
+        }
+        visible = visible || (g_strcmp0(a->output_name, "HDMI-A-1") == 0
+                              && (!outputs || !output_present));
+        if (!visible)
+            g_ptr_array_remove_index(a->items, (guint)i);
+    }
+
     g_ptr_array_sort(a->items, compare_items);
 
     for (guint i = 0; i < a->items->len; i++) {
@@ -1901,9 +2421,12 @@ static gboolean on_reload_timeout(gpointer data) {
 }
 
 static void schedule_reload(App *a) {
-    if (a->reload_source)
-        return;
-    a->reload_source = g_timeout_add(250, on_reload_timeout, a);
+    /* Trailing-edge debounce: wait until a copy's write/close events settle. */
+    if (a->reload_source) {
+        g_source_remove(a->reload_source);
+        a->reload_source = 0;
+    }
+    a->reload_source = g_timeout_add(350, on_reload_timeout, a);
 }
 
 static void on_desktop_changed(GFileMonitor *monitor, GFile *file, GFile *other_file,
@@ -1917,8 +2440,32 @@ static void on_desktop_changed(GFileMonitor *monitor, GFile *file, GFile *other_
         char *old_filename = g_file_get_basename(file);
         char *new_filename = g_file_get_basename(other_file);
         migrate_position(a, old_filename, new_filename);
+        load_assignments(a);
+        GHashTable *old_outputs = g_hash_table_lookup(a->assignments, old_filename);
+        if (old_outputs) {
+            GHashTableIter iter;
+            gpointer output;
+            g_hash_table_iter_init(&iter, old_outputs);
+            while (g_hash_table_iter_next(&iter, &output, NULL))
+                assignment_table_add(a->assignments, new_filename, output);
+            g_hash_table_remove(a->assignments, old_filename);
+        }
+        save_assignments(a);
         g_free(old_filename);
         g_free(new_filename);
+    } else if ((event_type == G_FILE_MONITOR_EVENT_DELETED ||
+                event_type == G_FILE_MONITOR_EVENT_MOVED_OUT) && file) {
+        char *filename = g_file_get_basename(file);
+        load_assignments(a);
+        g_hash_table_remove(a->assignments, filename);
+        g_hash_table_remove(a->positions, filename);
+        save_assignments(a);
+        save_positions(a);
+        g_free(filename);
+    } else if (event_type == G_FILE_MONITOR_EVENT_CREATED ||
+               event_type == G_FILE_MONITOR_EVENT_MOVED_IN ||
+               event_type == G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT) {
+        a->assign_new_to_cursor = TRUE;
     }
     schedule_reload(a);
 }
@@ -1935,6 +2482,71 @@ static void start_desktop_monitor(App *a) {
         g_signal_connect(a->desktop_monitor, "changed", G_CALLBACK(on_desktop_changed), a);
     }
     g_object_unref(dir);
+}
+
+static void on_assignments_directory_changed(GFileMonitor *monitor, GFile *file,
+                                             GFile *other_file,
+                                             GFileMonitorEvent event_type,
+                                             gpointer data) {
+    (void)monitor;
+    (void)other_file;
+    (void)event_type;
+    App *a = data;
+    if (!a || !file)
+        return;
+    char *basename = g_file_get_basename(file);
+    char *other_basename = other_file ? g_file_get_basename(other_file) : NULL;
+    char *expected = g_path_get_basename(a->assignments_path);
+    char *positions = g_path_get_basename(a->positions_path);
+    gboolean assignments_changed = g_strcmp0(basename, expected) == 0
+        || g_strcmp0(other_basename, expected) == 0;
+    gboolean positions_changed = g_strcmp0(basename, positions) == 0
+        || g_strcmp0(other_basename, positions) == 0;
+    gboolean relevant = assignments_changed || positions_changed;
+    g_free(basename);
+    g_free(other_basename);
+    g_free(expected);
+    g_free(positions);
+    if (!relevant)
+        return;
+    if (assignments_changed)
+        load_assignments(a);
+    if (positions_changed)
+        load_positions(a);
+    schedule_reload(a);
+}
+
+static void start_assignments_monitor(App *a) {
+    char *directory = g_path_get_dirname(a->assignments_path);
+    GFile *dir = g_file_new_for_path(directory);
+    GError *error = NULL;
+    a->assignments_monitor = g_file_monitor_directory(
+        dir, G_FILE_MONITOR_WATCH_MOVES, NULL, &error);
+    if (!a->assignments_monitor) {
+        g_printerr("%s: no se pudo monitorear asignaciones: %s\n", APP_NAME,
+                   error ? error->message : "error desconocido");
+        g_clear_error(&error);
+    } else {
+        g_signal_connect(a->assignments_monitor, "changed",
+                         G_CALLBACK(on_assignments_directory_changed), a);
+    }
+    g_object_unref(dir);
+    g_free(directory);
+}
+
+static GtkCssProvider *load_user_css(const char *relative_path) {
+    char *path = g_build_filename(g_get_user_config_dir(), relative_path, NULL);
+    GtkCssProvider *provider = gtk_css_provider_new();
+    GError *error = NULL;
+    if (!gtk_css_provider_load_from_path(provider, path, &error)) {
+        g_printerr("%s: no se pudo cargar CSS temático %s: %s\n",
+                   APP_NAME, path, error ? error->message : "error desconocido");
+        g_clear_error(&error);
+        g_object_unref(provider);
+        provider = NULL;
+    }
+    g_free(path);
+    return provider;
 }
 
 static void build_ui(App *a) {
@@ -1955,6 +2567,7 @@ static void build_ui(App *a) {
 
     gtk_layer_init_for_window(GTK_WINDOW(a->window));
     gtk_layer_set_namespace(GTK_WINDOW(a->window), APP_NAMESPACE);
+    gtk_layer_set_monitor(GTK_WINDOW(a->window), a->monitor);
     gtk_layer_set_layer(GTK_WINDOW(a->window), GTK_LAYER_SHELL_LAYER_BOTTOM);
     gtk_layer_set_anchor(GTK_WINDOW(a->window), GTK_LAYER_SHELL_EDGE_TOP, TRUE);
     gtk_layer_set_anchor(GTK_WINDOW(a->window), GTK_LAYER_SHELL_EDGE_BOTTOM, TRUE);
@@ -2016,6 +2629,16 @@ static void build_ui(App *a) {
         -1, NULL);
     gtk_style_context_add_provider_for_screen(screen, GTK_STYLE_PROVIDER(a->css),
                                               GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    a->theme_css = load_user_css("desktop-icons/style.css");
+    if (a->theme_css)
+        gtk_style_context_add_provider_for_screen(
+            screen, GTK_STYLE_PROVIDER(a->theme_css),
+            GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+    a->system_dialog_css = load_user_css("palette/system-dialogs.css");
+    if (a->system_dialog_css)
+        gtk_style_context_add_provider_for_screen(
+            screen, GTK_STYLE_PROVIDER(a->system_dialog_css),
+            GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
     if (a->profile == PROFILE_SMALL)
         gtk_style_context_add_class(gtk_widget_get_style_context(a->fixed), "profile-small");
     else if (a->profile == PROFILE_LARGE)
@@ -2073,6 +2696,10 @@ static void app_cleanup(App *a) {
         g_file_monitor_cancel(a->desktop_monitor);
         g_clear_object(&a->desktop_monitor);
     }
+    if (a->assignments_monitor) {
+        g_file_monitor_cancel(a->assignments_monitor);
+        g_clear_object(&a->assignments_monitor);
+    }
     release_instance(a);
     g_clear_pointer(&a->desktop_path, g_free);
     g_clear_pointer(&a->runtime_dir, g_free);
@@ -2084,18 +2711,33 @@ static void app_cleanup(App *a) {
         g_hash_table_destroy(a->positions);
         a->positions = NULL;
     }
+    if (a->assignments) {
+        g_hash_table_destroy(a->assignments);
+        a->assignments = NULL;
+    }
     g_clear_pointer(&a->positions_path, g_free);
+    g_clear_pointer(&a->assignments_path, g_free);
+    g_clear_pointer(&a->output_name, g_free);
     g_clear_pointer(&a->profile_path, g_free);
     if (a->css) {
         g_object_unref(a->css);
         a->css = NULL;
     }
+    if (a->theme_css) {
+        g_object_unref(a->theme_css);
+        a->theme_css = NULL;
+    }
+    if (a->system_dialog_css) {
+        g_object_unref(a->system_dialog_css);
+        a->system_dialog_css = NULL;
+    }
 }
 
 int main(int argc, char **argv) {
+    const char *output_name = NULL;
     if (argc > 1 &&
         (g_strcmp0(argv[1], "--help") == 0 || g_strcmp0(argv[1], "-h") == 0)) {
-        g_print("Uso: %s\n\nIconos de escritorio para Hyprland/Wayland.\n", APP_NAME);
+        g_print("Uso: %s --output NOMBRE\n\nIconos de escritorio para Hyprland/Wayland.\n", APP_NAME);
         g_print("Requiere HYPRLAND_INSTANCE_SIGNATURE y una sesión Wayland activa.\n");
         return 0;
     }
@@ -2103,14 +2745,64 @@ int main(int argc, char **argv) {
         g_print("%s 0.2.2\n", APP_NAME);
         return 0;
     }
+    for (int i = 1; i < argc; i++) {
+        if (g_strcmp0(argv[i], "--output") == 0 && i + 1 < argc) {
+            output_name = argv[++i];
+        } else {
+            g_printerr("Uso: %s --output NOMBRE\n", APP_NAME);
+            return 2;
+        }
+    }
+    if (!output_name || !*output_name) {
+        g_printerr("%s: se requiere --output NOMBRE\n", APP_NAME);
+        return 2;
+    }
 
     gtk_init(&argc, &argv);
 
     app = g_new0(App, 1);
     app->lock_fd = -1;
     app->profile = PROFILE_MEDIUM;
+    app->output_name = g_strdup(output_name);
     app->items = g_ptr_array_new_with_free_func(free_item);
     app->positions = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+    app->assignments = g_hash_table_new_full(
+        g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_hash_table_destroy);
+
+    GdkRectangle output_geometry = { 0 };
+    if (!get_output_geometry(app->output_name, &output_geometry)) {
+        g_printerr("%s: output no conectado o sin geometría Hyprland: %s\n",
+                   APP_NAME, app->output_name);
+        app_cleanup(app);
+        g_free(app);
+        app = NULL;
+        return 1;
+    }
+    app->monitor_x = output_geometry.x;
+    app->monitor_y = output_geometry.y;
+    app->monitor_width = output_geometry.width;
+    app->monitor_height = output_geometry.height;
+    GdkDisplay *display = gdk_display_get_default();
+    for (int i = 0; display && i < gdk_display_get_n_monitors(display); i++) {
+        GdkMonitor *candidate = gdk_display_get_monitor(display, i);
+        GdkRectangle geometry = { 0 };
+        gdk_monitor_get_geometry(candidate, &geometry);
+        if (geometry.x == output_geometry.x && geometry.y == output_geometry.y
+            && geometry.width == output_geometry.width
+            && geometry.height == output_geometry.height) {
+            app->monitor = candidate;
+            break;
+        }
+    }
+    if (!app->monitor) {
+        g_printerr("%s: GDK no tiene monitor con geometría de %s (%d,%d %dx%d)\n",
+                   APP_NAME, app->output_name, output_geometry.x, output_geometry.y,
+                   output_geometry.width, output_geometry.height);
+        app_cleanup(app);
+        g_free(app);
+        app = NULL;
+        return 1;
+    }
 
     const char *signature = g_getenv("HYPRLAND_INSTANCE_SIGNATURE");
     if (!signature || !*signature) {
@@ -2152,10 +2844,28 @@ int main(int argc, char **argv) {
         g_printerr("%s: no se pudo crear %s: %s; no se guardarán posiciones\n",
                    APP_NAME, state_dir, g_strerror(errno));
     } else {
-        app->positions_path = g_build_filename(state_dir, "positions", NULL);
+        char *position_name = g_strdup_printf("positions-%s", app->output_name);
+        app->positions_path = g_build_filename(state_dir, position_name, NULL);
+        g_free(position_name);
+        app->assignments_path = g_build_filename(state_dir, "assignments", NULL);
         app->profile_path = g_build_filename(state_dir, "size-profile", NULL);
+        if (g_strcmp0(app->output_name, "HDMI-A-1") == 0 &&
+            !g_file_test(app->positions_path, G_FILE_TEST_EXISTS)) {
+            char *legacy_path = g_build_filename(state_dir, "positions", NULL);
+            char *legacy_contents = NULL;
+            gsize legacy_length = 0;
+            if (g_file_get_contents(legacy_path, &legacy_contents, &legacy_length, NULL)) {
+                g_file_set_contents(app->positions_path, legacy_contents,
+                                    (gssize)legacy_length, NULL);
+                g_chmod(app->positions_path, 0600);
+                g_free(legacy_contents);
+            }
+            g_free(legacy_path);
+        }
+        load_assignments(app);
         load_positions(app);
         load_profile(app);
+        start_assignments_monitor(app);
     }
     g_free(state_dir);
 

@@ -1,20 +1,48 @@
 #!/usr/bin/env bash
 set -u
 
-output="Virtual-1"
-interval=30
-wallpapers=(
-    "$HOME/Pictures/Wallpapers/f1.png"
-    "$HOME/Pictures/Wallpapers/f2.png"
-    "$HOME/Pictures/Wallpapers/Shinobu_-Kanao-y-Kanae.gif"
-    "$HOME/Pictures/Wallpapers/kamado-nezuko-kimesu-no-yaiba-desktop-wallpaperwaifu.com.gif"
-)
+# Seconds each wallpaper stays on screen.
+interval=120
+# How often the wallpaper directory is rescanned for new/removed files.
+scan_interval=30
+
+# hyprctl needs the instance signature; recover it when the script is started
+# outside the Hyprland session environment (for example, manual testing).
+if [[ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+    for socket in "${XDG_RUNTIME_DIR:-/run/user/$UID}"/hypr/*/.socket2.sock; do
+        [[ -S "$socket" ]] || continue
+        HYPRLAND_INSTANCE_SIGNATURE="$(basename "$(dirname "$socket")")"
+        export HYPRLAND_INSTANCE_SIGNATURE
+        break
+    done
+fi
+
+# XDG pictures directory (falls back to the usual localized names).
+pictures_dir="$(xdg-user-dir PICTURES 2>/dev/null || true)"
+if [[ -z "$pictures_dir" || ! -d "$pictures_dir" ]]; then
+    pictures_dir=""
+    for candidate in "$HOME/Imágenes" "$HOME/Pictures"; do
+        if [[ -d "$candidate" ]]; then
+            pictures_dir="$candidate"
+            break
+        fi
+    done
+fi
+wallpaper_dir="${pictures_dir:+$pictures_dir/Wallpapers}"
+
+wallpapers=()
+outputs=()
 index=0
-daemon_pid=""
 timer_pid=""
 
 state_dir="$HOME/.local/state/wallpaper-rotate"
 log_file="$state_dir/wallpaper-rotate.log"
+mpvpaper_log="$state_dir/mpvpaper.log"
+mpvpaper_pid=""
+mpvpaper_start=""
+mpvpaper_pid_file="$state_dir/mpvpaper.pid"
+mpvpaper_ipc_socket="$state_dir/mpvpaper.sock"
+current_wallpaper=""
 
 mkdir -p "$state_dir" 2>/dev/null || true
 chmod 700 "$state_dir" 2>/dev/null || true
@@ -57,7 +85,7 @@ lock_dir="${XDG_RUNTIME_DIR:-/tmp}"
 instance="${HYPRLAND_INSTANCE_SIGNATURE:-${XDG_SESSION_ID:-default}}"
 lock_file="$lock_dir/wallpaper-rotate-${UID}-${instance}.lock"
 
-log_event "start pid=$$ instance=${instance} session=${XDG_SESSION_ID:-?} display=${WAYLAND_DISPLAY:-?}"
+log_event "start pid=$$ instance=${instance} session=${XDG_SESSION_ID:-?} display=${WAYLAND_DISPLAY:-?} pictures=${pictures_dir:-?}"
 
 cleanup_stale_locks() {
     local active lock name old_instance
@@ -116,98 +144,438 @@ printf '%s\n' "$$" > "$lock_file" 2>/dev/null || true
 chmod 600 "$lock_file" 2>/dev/null || true
 log_event "lock acquired: $lock_file"
 
+# PID helpers: a process is only stopped when both the recorded PID and its
+# kernel start time match the one this script launched itself.
+proc_starttime() {
+    local pid="$1" stat
+    [[ -r "/proc/$pid/stat" ]] || return 1
+    stat="$(<"/proc/$pid/stat")" 2>/dev/null || return 1
+    stat="${stat#*) }"
+    local -a fields
+    read -r -a fields <<< "$stat"
+    ((${#fields[@]} >= 20)) || return 1
+    printf '%s\n' "${fields[19]}"
+}
+
+proc_is_running() {
+    local pid="$1" stat
+    [[ -r "/proc/$pid/stat" ]] || return 1
+    stat="$(<"/proc/$pid/stat")" 2>/dev/null || return 1
+    stat="${stat#*) }"
+    [[ "${stat:0:1}" != "Z" ]]
+}
+
+proc_is_our_mpvpaper() {
+    local pid="$1" expected_start="$2" args
+    [[ -n "$pid" && -r "/proc/$pid/cmdline" ]] || return 1
+    args="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" || return 1
+    [[ "$args" == mpvpaper\ * || "$args" == */mpvpaper\ * ]] || return 1
+    [[ -n "$expected_start" ]] || return 1
+    [[ "$(proc_starttime "$pid" 2>/dev/null)" == "$expected_start" ]]
+}
+
+write_mpvpaper_pidfile() {
+    if [[ -z "$mpvpaper_pid" ]]; then
+        rm -f "$mpvpaper_pid_file" 2>/dev/null || true
+        return 0
+    fi
+    local tmp="${mpvpaper_pid_file}.tmp.$$"
+    : > "$tmp" 2>/dev/null || return 0
+    if [[ -n "$mpvpaper_pid" && -n "$mpvpaper_start" ]]; then
+        printf '%s %s\n' "$mpvpaper_pid" "$mpvpaper_start" >> "$tmp" 2>/dev/null || true
+    fi
+    mv -f "$tmp" "$mpvpaper_pid_file" 2>/dev/null || rm -f "$tmp"
+}
+
+stop_mpvpaper_instance() {
+    local pid="$1" start="$2" i
+    [[ -n "$pid" ]] || return 0
+    if ! proc_is_our_mpvpaper "$pid" "$start"; then
+        log_event "mpvpaper: pid=$pid is gone or does not match; not touching it"
+        return 0
+    fi
+    log_event "mpvpaper: stopping pid=$pid"
+    kill -TERM "$pid" 2>/dev/null || true
+    for i in {1..30}; do
+        proc_is_running "$pid" || break
+        sleep 0.1
+    done
+    if proc_is_running "$pid"; then
+        log_event "mpvpaper: pid=$pid ignored TERM; sending KILL"
+        kill -KILL "$pid" 2>/dev/null || true
+        for i in {1..10}; do
+            proc_is_running "$pid" || break
+            sleep 0.1
+        done
+    fi
+    wait "$pid" 2>/dev/null || true
+    if proc_is_running "$pid"; then
+        log_error "mpvpaper: pid=$pid still running after KILL"
+        return 1
+    fi
+    log_event "mpvpaper: pid=$pid stopped"
+    return 0
+}
+
+stop_mpvpaper() {
+    if [[ -n "$mpvpaper_pid" ]]; then
+        stop_mpvpaper_instance "$mpvpaper_pid" "$mpvpaper_start" || true
+    fi
+    mpvpaper_pid=""
+    mpvpaper_start=""
+    write_mpvpaper_pidfile
+    rm -f "$mpvpaper_ipc_socket" 2>/dev/null || true
+    current_wallpaper=""
+}
+
+stop_all_mpvpaper() {
+    if [[ -n "$mpvpaper_pid" ]]; then
+        stop_mpvpaper_instance "$mpvpaper_pid" "$mpvpaper_start" || true
+    fi
+    mpvpaper_pid=""
+    mpvpaper_start=""
+    rm -f "$mpvpaper_pid_file" 2>/dev/null || true
+    rm -f "$mpvpaper_ipc_socket" 2>/dev/null || true
+}
+
+recover_stale_mpvpaper() {
+    [[ -f "$mpvpaper_pid_file" ]] || return 0
+    local pid="" start=""
+    while read -r pid start; do
+        [[ -n "$pid" ]] || continue
+        if [[ -n "$start" ]] && proc_is_our_mpvpaper "$pid" "$start"; then
+            log_event "stale mpvpaper from previous run: pid=$pid"
+            stop_mpvpaper_instance "$pid" "$start" || true
+        else
+            log_event "stale pid line ignored (pid=$pid start=${start:-?}); not our mpvpaper"
+        fi
+    done < "$mpvpaper_pid_file"
+    rm -f "$mpvpaper_pid_file" 2>/dev/null || true
+}
+
+# Only recover the processes this script recorded in its own pid file.
+recover_stale_mpvpaper
+rm -f "$mpvpaper_ipc_socket" 2>/dev/null || true
+
 cleanup() {
     if [[ -n "$timer_pid" ]]; then
         kill "$timer_pid" 2>/dev/null || true
         wait "$timer_pid" 2>/dev/null || true
     fi
-    if [[ -n "$daemon_pid" ]]; then
-        log_event "stopping daemon pid=$daemon_pid"
-        kill "$daemon_pid" 2>/dev/null || true
-        wait "$daemon_pid" 2>/dev/null || true
-    fi
+    stop_all_mpvpaper || true
 }
 trap cleanup EXIT
 trap 'exit 0' INT TERM
 
-ensure_daemon() {
-    if awww query >/dev/null 2>&1; then
-        return 0
-    fi
+refresh_outputs() {
+    outputs=()
+    local name
+    while IFS= read -r name; do
+        [[ -n "$name" ]] && outputs+=("$name")
+    done < <(hyprctl monitors -j 2>/dev/null | python3 -c '
+import json, sys
+try:
+    monitors = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+for monitor in monitors:
+    name = monitor.get("name")
+    if isinstance(name, str) and name:
+        print(name)
+')
+}
 
-    if [[ -n "$daemon_pid" ]] && ! kill -0 "$daemon_pid" 2>/dev/null; then
-        log_event "daemon not alive: pid=$daemon_pid"
-        daemon_pid=""
-    fi
-    if [[ -z "$daemon_pid" ]]; then
-        log_event "daemon starting"
-        awww-daemon --no-cache --quiet 9>&- &
-        daemon_pid=$!
-        log_event "daemon started: pid=$daemon_pid"
-    fi
+load_wallpapers() {
+    wallpapers=()
+    [[ -n "$wallpaper_dir" && -d "$wallpaper_dir" ]] || return 0
+    local file
+    while IFS= read -r -d '' file; do
+        wallpapers+=("$file")
+    done < <(find "$wallpaper_dir" -maxdepth 1 -type f \
+        \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \
+           -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.mp4' \) -print0 | sort -z)
+}
 
-    for _ in {1..100}; do
-        if awww query >/dev/null 2>&1; then
+# Rescan the folder without disturbing the wallpaper currently on screen.
+rescan_wallpapers() {
+    local current="$wallpaper" i
+    load_wallpapers
+    [[ -n "$current" ]] || return 0
+    for i in "${!wallpapers[@]}"; do
+        if [[ "${wallpapers[$i]}" == "$current" ]]; then
+            index=$i
             return 0
         fi
-        if [[ -n "$daemon_pid" ]] && ! kill -0 "$daemon_pid" 2>/dev/null; then
-            log_event "daemon exited before ready: pid=$daemon_pid"
-            daemon_pid=""
+    done
+    return 0
+}
+
+# Verify the persistent mpvpaper PID owns the only full-screen wallpaper
+# surface on every output; no second engine may cover it during a loadfile.
+layer_ready_for_pid() {
+    local pid="$1" want_ns="${2:-}" joined
+    [[ -n "$pid" ]] || return 1
+    joined="$(IFS=,; printf '%s' "${outputs[*]}")"
+    LAYER_PID="$pid" LAYER_NS="$want_ns" LAYER_OUTPUTS="$joined" \
+        /usr/bin/python3 -c '
+import json, os, subprocess, sys
+try:
+    layers = json.load(sys.stdin)
+    monitors = json.loads(subprocess.check_output(["hyprctl", "monitors", "-j"], stderr=subprocess.DEVNULL))
+except Exception:
+    sys.exit(1)
+try:
+    pid = int(os.environ.get("LAYER_PID", ""))
+except ValueError:
+    sys.exit(1)
+want_ns = os.environ.get("LAYER_NS", "")
+names = [n for n in os.environ.get("LAYER_OUTPUTS", "").split(",") if n]
+if not names:
+    sys.exit(1)
+monmap = {m.get("name"): m for m in monitors if isinstance(m, dict)}
+for name in names:
+    mon = monmap.get(name)
+    if not mon:
+        sys.exit(1)
+    levels = layers.get(name, {}).get("levels", {})
+    items = levels.get("0", [])
+    if not isinstance(items, list):
+        sys.exit(1)
+    wallpaper_indices = []
+    target_index = None
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            continue
+        full_screen = (item.get("x"), item.get("y"), item.get("w"), item.get("h")) == (
+            mon.get("x", 0), mon.get("y", 0), mon.get("width"), mon.get("height")
+        )
+        if not full_screen:
+            continue
+        if item.get("namespace") in ("mpvpaper", "awww-daemon"):
+            wallpaper_indices.append(index)
+        if item.get("pid") == pid and (not want_ns or item.get("namespace") == want_ns):
+            target_index = index
+    if target_index is None or len(wallpaper_indices) != 1 or target_index != max(wallpaper_indices):
+        sys.exit(1)
+sys.exit(0)
+' <<<"$(hyprctl layers -j 2>/dev/null)"
+}
+
+mpv_ipc_call() {
+    local socket_path="$mpvpaper_ipc_socket"
+    /usr/bin/python3 - "$socket_path" "$@" <<'PY'
+import json, socket, sys
+sock_path, *command = sys.argv[1:]
+try:
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(2)
+    sock.connect(sock_path)
+    stream = sock.makefile("rwb", buffering=0)
+    stream.write((json.dumps({"command": command, "request_id": 1}) + "\n").encode())
+    while True:
+        line = stream.readline()
+        if not line:
+            sys.exit(1)
+        response = json.loads(line)
+        if response.get("request_id") == 1:
+            if response.get("error") != "success":
+                sys.exit(1)
+            stream.close()
+            sock.close()
+            print(json.dumps(response, separators=(",", ":")))
+            break
+except Exception:
+    sys.exit(1)
+PY
+}
+
+mpv_ipc_snapshot() {
+    /usr/bin/python3 - "$mpvpaper_ipc_socket" <<'PY'
+import json, socket, sys
+try:
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(2)
+    sock.connect(sys.argv[1])
+    stream = sock.makefile("rwb", buffering=0)
+    state = {}
+    for request_id, prop in enumerate(("path", "vo-configured", "time-pos", "video-out-params"), 1):
+        stream.write((json.dumps({
+            "command": ["get_property", prop],
+            "request_id": request_id
+        }) + "\n").encode())
+        while True:
+            line = stream.readline()
+            if not line:
+                sys.exit(1)
+            response = json.loads(line)
+            if response.get("request_id") != request_id:
+                continue
+            if response.get("error") != "success":
+                sys.exit(1)
+            state[prop] = response.get("data")
+            break
+    stream.close()
+    sock.close()
+    print(json.dumps(state, separators=(",", ":")))
+except Exception:
+    sys.exit(1)
+PY
+}
+
+is_motion_media() {
+    case "${1,,}" in
+        *.mp4|*.gif) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+wait_media_ready() {
+    local media="$1" stable=0 i snapshot
+    for i in {1..150}; do
+        if ! proc_is_our_mpvpaper "$mpvpaper_pid" "$mpvpaper_start"; then
+            log_error "mpvpaper pid=${mpvpaper_pid:-?} exited or changed before readiness"
             return 1
+        fi
+        snapshot="$(mpv_ipc_snapshot 2>/dev/null || true)"
+        if [[ -n "$snapshot" ]] && layer_ready_for_pid "$mpvpaper_pid" "mpvpaper" \
+            && /usr/bin/python3 - "$snapshot" "$media" "$(is_motion_media "$media" && echo yes || echo no)" <<'PY'
+import json, os, sys
+try:
+    state = json.loads(sys.argv[1])
+    target = os.path.realpath(sys.argv[2])
+    motion = sys.argv[3] == "yes"
+    ready = (
+        os.path.realpath(state.get("path", "")) == target
+        and state.get("vo-configured") is True
+        and isinstance(state.get("video-out-params"), dict)
+    )
+    if motion:
+        ready = ready and isinstance(state.get("time-pos"), (int, float)) and state["time-pos"] > 0.05
+    sys.exit(0 if ready else 1)
+except Exception:
+    sys.exit(1)
+PY
+        then
+            stable=$((stable + 1))
+            if (( stable >= 2 )); then
+                return 0
+            fi
+        else
+            stable=0
         fi
         sleep 0.1
     done
-    log_event "daemon did not become ready after 10s"
+    log_error "mpvpaper did not render $media on every output within 15s"
     return 1
 }
 
-show_wallpaper() {
-    local wallpaper="$1"
-    local attempt
-    for attempt in {1..5}; do
-        if awww img --outputs "$output" --resize crop --transition-type none "$wallpaper"; then
-            return 0
-        fi
-        log_error "failed to display $wallpaper (attempt $attempt)"
-        ensure_daemon || true
-        sleep 1
-    done
+start_mpvpaper_engine() {
+    local media="$1"
+    if ! command -v mpvpaper >/dev/null 2>&1; then
+        log_error "mpvpaper not found; cannot display $media"
+        return 1
+    fi
+    ((${#outputs[@]})) || return 1
+    rm -f "$mpvpaper_ipc_socket" 2>/dev/null || true
+    : > "$mpvpaper_log" 2>/dev/null || true
+    # One persistent mpvpaper surface handles stills, GIFs and videos via IPC.
+    # Keep the image and the player alive between loadfile commands.
+    mpvpaper -o "no-audio loop image-display-duration=inf keep-open=always panscan=1 msg-level=all=error input-ipc-server=$mpvpaper_ipc_socket" \
+        ALL "$media" >"$mpvpaper_log" 2>&1 9>&- &
+    mpvpaper_pid=$!
+    mpvpaper_start="$(proc_starttime "$mpvpaper_pid" 2>/dev/null || true)"
+    current_wallpaper="$media"
+    write_mpvpaper_pidfile
+    log_event "mpvpaper: starting persistent pid=$mpvpaper_pid media=$media outputs=${outputs[*]}"
+    if wait_media_ready "$media"; then
+        chmod 600 "$mpvpaper_ipc_socket" 2>/dev/null || true
+        log_event "mpvpaper: ready pid=$mpvpaper_pid media=$media outputs=${outputs[*]} frame=vo-configured"
+        return 0
+    fi
+    stop_mpvpaper
     return 1
 }
 
-# Sleep in small steps so a dead daemon is detected and restarted promptly.
-wait_interval() {
-    local remaining=$interval
+show_media() {
+    local media="$1" previous="$current_wallpaper" response
+    if [[ -z "$mpvpaper_pid" ]] || ! proc_is_our_mpvpaper "$mpvpaper_pid" "$mpvpaper_start"; then
+        mpvpaper_pid=""
+        mpvpaper_start=""
+        current_wallpaper=""
+        write_mpvpaper_pidfile
+        start_mpvpaper_engine "$media"
+        return $?
+    fi
+    [[ "$media" == "$current_wallpaper" ]] && return 0
+    response="$(mpv_ipc_call loadfile "$media" replace 2>/dev/null)" || response=""
+    if [[ -n "$response" ]] && wait_media_ready "$media"; then
+        current_wallpaper="$media"
+        log_event "mpvpaper: loaded media=$media pid=$mpvpaper_pid outputs=${outputs[*]} frame=vo-configured"
+        return 0
+    fi
+    log_error "mpvpaper failed to load $media; keeping/restoring ${previous:-current media}"
+    if [[ -n "$previous" && -n "$mpvpaper_pid" ]] \
+        && proc_is_our_mpvpaper "$mpvpaper_pid" "$mpvpaper_start"; then
+        mpv_ipc_call loadfile "$previous" replace >/dev/null 2>&1 || true
+        wait_media_ready "$previous" || true
+        current_wallpaper="$previous"
+    fi
+    return 1
+}
+
+# Sleep in small steps, rescan the directory, and watch the persistent player.
+wait_media_interval() {
+    local remaining=$interval scan_remaining=$scan_interval
     while ((remaining > 0)); do
         sleep 1 9>&- &
         timer_pid=$!
         wait "$timer_pid" || true
         timer_pid=""
         remaining=$((remaining - 1))
-        if ! awww query >/dev/null 2>&1; then
-            log_event "daemon query failed during interval; will restart"
+        scan_remaining=$((scan_remaining - 1))
+        if ((scan_remaining <= 0)); then
+            rescan_wallpapers
+            scan_remaining=$scan_interval
+        fi
+        if [[ -z "$mpvpaper_pid" ]] || ! proc_is_our_mpvpaper "$mpvpaper_pid" "$mpvpaper_start"; then
+            log_event "mpvpaper exited during interval"
             return 1
         fi
     done
     return 0
 }
 
+missing_logged=""
 while true; do
-    if ! ensure_daemon; then
-        log_error "awww-daemon did not become ready"
-        sleep 5
+    refresh_outputs
+    load_wallpapers
+
+    if ((${#outputs[@]} == 0)); then
+        sleep "$scan_interval" 9>&-
         continue
     fi
 
+    if ((${#wallpapers[@]} == 0)); then
+        if [[ "$missing_logged" != "$wallpaper_dir" ]]; then
+            log_event "no wallpapers in ${wallpaper_dir:-<undefined>}; waiting"
+            missing_logged="$wallpaper_dir"
+        fi
+        sleep "$scan_interval" 9>&-
+        continue
+    fi
+    missing_logged=""
+
+    if ((index >= ${#wallpapers[@]})); then
+        index=0
+    fi
     wallpaper="${wallpapers[$index]}"
-    if ! show_wallpaper "$wallpaper"; then
-        index=$(((index + 1) % ${#wallpapers[@]}))
+
+    if ! show_media "$wallpaper"; then
         sleep 1
         continue
     fi
-
-    if ! wait_interval; then
-        # Keep the same image: the daemon died while waiting, so restore it.
+    if ! wait_media_interval; then
+        stop_mpvpaper
         continue
     fi
 

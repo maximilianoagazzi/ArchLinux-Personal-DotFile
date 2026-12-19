@@ -2,7 +2,9 @@
 """Build a compact icon grid in Wofi dmenu mode and launch its selected app."""
 
 import configparser
+import fcntl
 import hashlib
+import json
 import os
 import pathlib
 import re
@@ -224,6 +226,131 @@ def icon_index():
     return index
 
 
+ICON_CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "wofi-apps"
+PERSISTENT_CACHE_VERSION = 2
+_PERSISTENT_CACHE = None
+
+
+def persistent_cache():
+    """Load optional cache; missing/corrupt state is always a cache miss."""
+    global _PERSISTENT_CACHE
+    if _PERSISTENT_CACHE is None:
+        try:
+            data = json.loads((ICON_CACHE_DIR / "cache.json").read_text(encoding="utf-8"))
+            _PERSISTENT_CACHE = (
+                data if data.get("version") == PERSISTENT_CACHE_VERSION else {}
+            )
+        except (OSError, ValueError, AttributeError):
+            _PERSISTENT_CACHE = {}
+    _PERSISTENT_CACHE.setdefault("version", PERSISTENT_CACHE_VERSION)
+    _PERSISTENT_CACHE.setdefault("icons", {})
+    _PERSISTENT_CACHE.setdefault("plans", {})
+    return _PERSISTENT_CACHE
+
+
+def flush_persistent_cache():
+    """Atomically save caches; an unwritable cache never blocks the menu."""
+    data = persistent_cache()
+    try:
+        ICON_CACHE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        lock_path = ICON_CACHE_DIR / "cache.lock"
+        with lock_path.open("a+") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            fd, temporary = tempfile.mkstemp(prefix=".cache-", dir=ICON_CACHE_DIR)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as out:
+                    json.dump(data, out, separators=(",", ":"), sort_keys=True)
+                    out.flush()
+                    os.fsync(out.fileno())
+                os.replace(temporary, ICON_CACHE_DIR / "cache.json")
+            finally:
+                try:
+                    os.unlink(temporary)
+                except FileNotFoundError:
+                    pass
+    except OSError:
+        pass
+
+
+def stat_token(path):
+    try:
+        info = Path(path).stat()
+        return f"{info.st_mtime_ns}:{info.st_size}"
+    except OSError:
+        return ""
+
+
+def icon_theme_signature(theme):
+    chain = icon_theme_chain(theme)
+    indices = [
+        (str(root / name / "index.theme"), stat_token(root / name / "index.theme"))
+        for name in chain for root in icon_data_roots()
+    ]
+    return cache_key(theme, indices)
+
+
+def cache_key(*parts):
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=True).encode()).hexdigest()
+
+
+def resolved_icon(app, index, theme):
+    """Cache a desktop entry's resolved icon, invalidated by desktop/theme/icon changes."""
+    desktop = Path(app["path"])
+    key = cache_key("resolved", app["id"], str(desktop), stat_token(desktop),
+                    theme, app["icon"], app["categories"])
+    record = persistent_cache()["icons"].get(key)
+    if record:
+        path = record.get("path", "")
+        if path and Path(path).is_file() and stat_token(path) == record.get("icon_stat"):
+            return path
+    path = find_icon(app["icon"], index, icon_fallbacks(app["categories"]))
+    persistent_cache()["icons"][key] = {
+        "path": path,
+        "icon_stat": stat_token(path) if path else "",
+    }
+    return path
+
+
+def cached_png(path, theme, size):
+    """Rasterize SVG icons once per source mtime/theme/size; PNGs pass through."""
+    source = Path(path)
+    if source.suffix.lower() != ".svg" or not shutil.which("rsvg-convert"):
+        return path
+    source_stat = stat_token(source)
+    key = cache_key("png", str(source), source_stat, theme, size)
+    record = persistent_cache()["icons"].get(key)
+    if record:
+        cached_path = Path(record.get("path", ""))
+        try:
+            if cached_path.is_file() and cached_path.open("rb").read(8) == b"\x89PNG\r\n\x1a\n":
+                return str(cached_path)
+        except OSError:
+            pass
+    try:
+        ICON_CACHE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        destination = ICON_CACHE_DIR / f"{key}.png"
+        fd, temporary = tempfile.mkstemp(prefix=".icon-", suffix=".png", dir=ICON_CACHE_DIR)
+        os.close(fd)
+        try:
+            result = subprocess.run(
+                ["rsvg-convert", "--width", str(size), "--height", str(size),
+                 "--output", temporary, str(source)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+            )
+            if result.returncode != 0 or not Path(temporary).is_file() or Path(temporary).stat().st_size == 0:
+                return path
+            os.replace(temporary, destination)
+        finally:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+        persistent_cache()["icons"][key] = {"path": str(destination), "icon_stat": source_stat}
+        return str(destination)
+    except OSError:
+        return path
+
+
 def icon_fallbacks(categories):
     wanted = set(filter(None, categories.split(";")))
     fallbacks = []
@@ -315,12 +442,17 @@ def desktop_directory():
 def add_to_desktop(app):
     source = Path(app["path"])
     name = app["name"]
+    created_destination = None
     try:
         if not source.is_file() or source.suffix.lower() != ".desktop":
             raise OSError("effective desktop entry is unavailable")
+        output = output_under_cursor()
+        if not output:
+            raise OSError("no se pudo determinar el monitor del menú")
         destination_dir = desktop_directory()
         destination_dir.mkdir(parents=True, exist_ok=True)
         destination = destination_dir / source.name
+        created = False
         try:
             fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         except FileExistsError:
@@ -328,14 +460,24 @@ def add_to_desktop(app):
             # or overwrite a user's desktop customization.
             pass
         else:
+            created = True
+            created_destination = destination
             os.close(fd)
             try:
                 shutil.copy2(source, destination)
             except OSError:
                 destination.unlink(missing_ok=True)
                 raise
-        message = f"{name} añadida al escritorio"
+        added = add_desktop_assignment(source.name, output)
+        if added:
+            message = f"{name} añadida al escritorio ({output})"
+        else:
+            message = f"{name} ya está asignada a {output}"
+            if created:
+                destination.unlink(missing_ok=True)
     except OSError as error:
+        if created_destination is not None:
+            created_destination.unlink(missing_ok=True)
         print(f"Could not add desktop entry for {name}: {error}", file=sys.stderr)
         message = f"No se pudo añadir {name} al escritorio"
 
@@ -348,6 +490,86 @@ def add_to_desktop(app):
         )
     except OSError:
         pass
+
+
+def output_under_cursor():
+    try:
+        cursor = subprocess.run(
+            ["hyprctl", "cursorpos"], text=True, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, check=True,
+        ).stdout.strip()
+        x_text, y_text = (part.strip() for part in cursor.split(",", 1))
+        x, y = int(x_text), int(y_text)
+        monitors = subprocess.run(
+            ["hyprctl", "monitors", "-j"], text=True, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, check=True,
+        ).stdout
+        for monitor in json.loads(monitors):
+            if (monitor["x"] <= x < monitor["x"] + monitor["width"]
+                    and monitor["y"] <= y < monitor["y"] + monitor["height"]):
+                return monitor["name"]
+    except (OSError, ValueError, KeyError, json.JSONDecodeError,
+            subprocess.CalledProcessError):
+        pass
+    return None
+
+
+def add_desktop_assignment(filename, output):
+    state = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
+    directory = state / "desktop-icons"
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = directory / "assignments"
+    lock_path = directory / "assignments.lock"
+    with lock_path.open("a+", encoding="ascii") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        assignments = set()
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            lines = []
+        if lines and lines[0] not in (
+                "desktop-icons-assignments-v1", "desktop-icons-assignments-v2"):
+            raise OSError("formato de asignaciones desconocido")
+        for line in lines[1:]:
+            if not line:
+                continue
+            escaped, assigned_output = line.split("\t", 1)
+            decoded = unescape_assignment_filename(escaped)
+            assignments.add((decoded, assigned_output))
+        pair = (filename, output)
+        if pair in assignments:
+            return False
+        assignments.add(pair)
+        temporary = directory / f".assignments.{os.getpid()}.tmp"
+        with temporary.open("w", encoding="ascii") as handle:
+            os.fchmod(handle.fileno(), 0o600)
+            handle.write("desktop-icons-assignments-v2\n")
+            for item, assigned_output in sorted(assignments):
+                encoded = "".join(
+                    chr(byte) if (chr(byte).isalnum() and byte < 128)
+                    or byte in b"._-" else f"%{byte:02X}"
+                    for byte in os.fsencode(item)
+                )
+                handle.write(f"{encoded}\t{assigned_output}\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+        return True
+
+
+def unescape_assignment_filename(value):
+    result = bytearray()
+    index = 0
+    while index < len(value):
+        if value[index] == "%":
+            if index + 2 >= len(value):
+                raise ValueError("invalid escaped filename")
+            result.append(int(value[index + 1:index + 3], 16))
+            index += 3
+        else:
+            result.extend(value[index].encode("ascii"))
+            index += 1
+    return os.fsdecode(bytes(result))
 
 
 def write_recent_ids(ids):
@@ -369,12 +591,237 @@ def write_recent_ids(ids):
         raise
 
 
+def favorites_state_path():
+    state_home = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")).expanduser()
+    return state_home / "wofi-apps" / "favorites"
+
+
+def read_favorite_ids():
+    try:
+        return favorites_state_path().read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return []
+
+
+def write_favorite_ids(ids):
+    path = favorites_state_path()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".favorites-", dir=path.parent, text=True)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            output.write("\n".join(ids) + ("\n" if ids else ""))
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def validate_favorite_id(desktop_id, apps=None):
+    if (not desktop_id or "/" in desktop_id or "\\" in desktop_id
+            or "\n" in desktop_id or "\r" in desktop_id
+            or not desktop_id.endswith(".desktop")
+            or (apps is not None
+                and desktop_id not in {app["id"] for app in apps})):
+        raise ValueError("ID inválido o desconocido")
+
+
+def favorite_apps(apps):
+    by_id = {app["id"]: app for app in apps}
+    # Do not rewrite the file: stale/hidden IDs remain available if restored.
+    return sorted(
+        (by_id[value] for value in dict.fromkeys(read_favorite_ids()) if value in by_id),
+        key=lambda app: app["name"].casefold(),
+    )
+
+
+def favorite_command(argv):
+    if not argv or argv[0] not in {"--favorite-toggle", "--favorite-state", "--favorite-list"}:
+        return None
+    operation = argv[0]
+    if operation == "--favorite-list":
+        if len(argv) != 1:
+            return 2
+        apps = get_apps()
+        for app in favorite_apps(apps):
+            print(app["id"])
+        return 0
+    if len(argv) != 2:
+        print(f"Usage: {argv[0]} <ID>", file=sys.stderr)
+        return 2
+    try:
+        # Favorite IDs intentionally survive uninstall/temporary disappearance.
+        # State/toggle commands must therefore accept a safe stale desktop ID.
+        validate_favorite_id(argv[1])
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    ids = list(dict.fromkeys(read_favorite_ids()))
+    desktop_id = argv[1]
+    if operation == "--favorite-state":
+        print("yes" if desktop_id in ids else "no")
+    else:
+        if desktop_id in ids:
+            ids.remove(desktop_id)
+        else:
+            ids.append(desktop_id)
+        write_favorite_ids(ids)
+    return 0
+
+
 PROTECTED_PACKAGES_FILE = Path.home() / ".config/wofi-apps/protected-packages.txt"
 PROTECTED_PACKAGES_DEFAULT = Path("/usr/share/wofi-apps/protected-packages.txt")
 UNINSTALL_ROOT_HELPER = "/usr/lib/wofi-apps/wofi-apps-uninstall-root"
 PACKAGE_NAME_RE = re.compile(r"^[A-Za-z0-9@._+-]+$")
 _PACKAGE_OWNER_CACHE = {}
 _UNINSTALL_PLAN_CACHE = {}
+_FLATPAK_INSTALLATIONS_CACHE = None
+_FLATPAK_FAILURES_REPORTED = set()
+
+
+def flatpak_desktop_metadata(app):
+    """Return Flatpak metadata before attempting any pacman ownership lookup."""
+    source = str(app.get("path", ""))
+    path = os.path.normpath(os.path.expanduser(source))
+    data_home = os.path.normpath(os.environ.get(
+        "XDG_DATA_HOME", str(Path.home() / ".local/share")
+    ))
+    path_installation = None
+    if ("/flatpak/exports/share/applications/" in path
+            or path.startswith(data_home + "/flatpak/exports/share/applications/")):
+        path_installation = "user" if path.startswith(data_home + "/") else "system"
+
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    parser.optionxform = str
+    try:
+        parser.read(source, encoding="utf-8")
+        entry = parser["Desktop Entry"]
+    except (OSError, KeyError, configparser.Error) as error:
+        if path_installation:
+            return {"detected": True, "ok": False,
+                    "reason": f"No se pudo leer el lanzador Flatpak: {error}"}
+        return None
+
+    ref = entry.get("X-Flatpak", "").strip()
+    command = entry.get("Exec", "").strip()
+    try:
+        words = shlex.split(command)
+    except ValueError as error:
+        if ref or path_installation:
+            return {"detected": True, "ok": False,
+                    "reason": f"Exec Flatpak inválido: {error}"}
+        return None
+    while words and words[0] == "env":
+        words.pop(0)
+        while words and ("=" in words[0] or words[0] in {"-u", "--unset"}):
+            if words[0] in {"-u", "--unset"} and len(words) > 1:
+                del words[:2]
+            else:
+                words.pop(0)
+    command_is_flatpak = bool(words) and Path(words[0]).name == "flatpak"
+    run_index = next(
+        (index for index, word in enumerate(words[1:], 1) if word == "run"),
+        None,
+    ) if command_is_flatpak else None
+    detected = bool(ref or path_installation or run_index is not None)
+    if not detected:
+        return None
+
+    if not ref and run_index is not None:
+        for word in words[run_index + 1:]:
+            if re.fullmatch(r"(?:[A-Za-z0-9_-]+\.)+[A-Za-z0-9_-]+", word):
+                ref = word
+                break
+    if not ref and path_installation:
+        desktop_id = Path(source).name.removesuffix(".desktop")
+        ref = desktop_id
+    return {
+        "detected": True,
+        "ref": ref,
+        "path_installation": path_installation,
+    }
+
+
+def flatpak_installations():
+    """Read installed application refs without changing the Flatpak installation."""
+    global _FLATPAK_INSTALLATIONS_CACHE
+    if _FLATPAK_INSTALLATIONS_CACHE is not None:
+        return _FLATPAK_INSTALLATIONS_CACHE
+    flatpak = shutil.which("flatpak")
+    if not flatpak:
+        _FLATPAK_INSTALLATIONS_CACHE = (None, "No se encontró el comando flatpak.")
+        return _FLATPAK_INSTALLATIONS_CACHE
+    try:
+        result = subprocess.run(
+            [flatpak, "list", "--app", "--columns=application,installation"],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            check=False, timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        _FLATPAK_INSTALLATIONS_CACHE = (None, f"Falló `flatpak list`: {error}")
+        return _FLATPAK_INSTALLATIONS_CACHE
+    if result.returncode != 0:
+        detail = result.stderr.strip() or f"flatpak list terminó con código {result.returncode}"
+        _FLATPAK_INSTALLATIONS_CACHE = (None, detail)
+        return _FLATPAK_INSTALLATIONS_CACHE
+    installed = {}
+    for line in result.stdout.splitlines():
+        columns = line.split("\t", 1)
+        if len(columns) != 2:
+            columns = line.split(None, 1)
+        if len(columns) == 2 and all(part.strip() for part in columns):
+            installed.setdefault(columns[0].strip(), set()).add(columns[1].strip())
+    _FLATPAK_INSTALLATIONS_CACHE = (installed, None)
+    return _FLATPAK_INSTALLATIONS_CACHE
+
+
+def flatpak_uninstall_plan(app):
+    metadata = flatpak_desktop_metadata(app)
+    if metadata is None:
+        return None
+    if not metadata.get("ok", True):
+        return {"ok": False, "backend": "flatpak",
+                "reason": metadata.get("reason", "Lanzador Flatpak inválido.")}
+    ref = metadata.get("ref", "")
+    if not ref or not re.fullmatch(r"[A-Za-z0-9@._+-]+", ref):
+        return {"ok": False, "backend": "flatpak",
+                "reason": "No se pudo obtener un ref Flatpak válido."}
+    installed, error = flatpak_installations()
+    if installed is None:
+        return {"ok": False, "backend": "flatpak", "reason": error}
+    installations = installed.get(ref, set())
+    if not installations:
+        return {"ok": False, "backend": "flatpak",
+                "reason": f"El ref Flatpak {ref} no figura instalado."}
+    preferred = metadata.get("path_installation")
+    if preferred in installations:
+        installation = preferred
+    elif len(installations) == 1:
+        installation = next(iter(installations))
+    else:
+        return {"ok": False, "backend": "flatpak",
+                "reason": f"{ref} está instalado en varias instalaciones; el lanzador no permite elegir una."}
+    if installation not in {"system", "user"}:
+        return {"ok": False, "backend": "flatpak",
+                "reason": f"Instalación Flatpak no admitida: {installation}."}
+    return {
+        "ok": True, "backend": "flatpak", "ref": ref,
+        "installation": installation,
+    }
+
+
+def flatpak_menu_entries(ref):
+    matches = []
+    for app in get_apps():
+        plan = flatpak_uninstall_plan(app)
+        if plan and plan.get("ok") and plan.get("ref") == ref:
+            matches.append(app["name"])
+    return list(dict.fromkeys(matches))
 
 
 def protected_packages():
@@ -495,9 +942,24 @@ def desktop_package(app):
 
 def uninstall_plan(app):
     """Preflight the exact recursive pacman removal; fail closed on uncertainty."""
+    flatpak_plan = flatpak_uninstall_plan(app)
+    if flatpak_plan is not None:
+        return flatpak_plan
+    desktop = app.get("path", "")
+    cache_id = cache_key(
+        "uninstall-plan", app.get("id", ""), str(desktop), stat_token(desktop),
+        stat_token("/var/lib/pacman/local"),
+        stat_token(PROTECTED_PACKAGES_DEFAULT), stat_token(PROTECTED_PACKAGES_FILE),
+        Path("/var/lib/pacman/db.lck").exists(),
+    )
+    cached = persistent_cache()["plans"].get(cache_id)
+    if isinstance(cached, dict) and isinstance(cached.get("ok"), bool):
+        return cached
     package = desktop_package(app)
     if not package or not PACKAGE_NAME_RE.fullmatch(package):
-        return {"ok": False, "reason": "No se pudo asociar la entrada a un paquete pacman."}
+        plan = {"ok": False, "reason": "No se pudo asociar la entrada a un paquete pacman."}
+        persistent_cache()["plans"][cache_id] = plan
+        return plan
     if package in _UNINSTALL_PLAN_CACHE:
         return _UNINSTALL_PLAN_CACHE[package]
     protected = protected_packages()
@@ -531,14 +993,47 @@ def uninstall_plan(app):
                 else:
                     plan = {"ok": True, "package": package, "packages": packages}
     _UNINSTALL_PLAN_CACHE[package] = plan
+    persistent_cache()["plans"][cache_id] = plan
     return plan
 
 
 def uninstall_eligible(app):
-    return bool(uninstall_plan(app).get("ok"))
+    plan = uninstall_plan(app)
+    if plan.get("backend") == "flatpak" and not plan.get("ok"):
+        reason = str(plan.get("reason", "Error Flatpak sin detalles."))
+        if reason not in _FLATPAK_FAILURES_REPORTED:
+            _FLATPAK_FAILURES_REPORTED.add(reason)
+            try:
+                subprocess.run(
+                    ["notify-send", "Desinstalación Flatpak deshabilitada", reason],
+                    check=False,
+                )
+            except OSError:
+                pass
+    return bool(plan.get("ok"))
 
 
 def uninstall_confirmation(app, plan):
+    if plan.get("backend") == "flatpak":
+        entries = flatpak_menu_entries(plan["ref"])
+        summary = (
+            f"¿Desinstalar {app['name']}?\n\n"
+            f"Aplicación Flatpak: {plan['ref']} ({plan['installation']})."
+        )
+        if len(entries) > 1:
+            summary += (
+                f"\n\nHay {len(entries)} entradas del menú para la misma aplicación: "
+                + ", ".join(entries)
+                + ". Al quitar el ref, todas dejarán de estar disponibles."
+            )
+        summary += (
+            "\n\nNo se borrarán los datos personales. No se quitarán runtimes "
+            "sin uso en esta operación. Solo se quita ese ref de esa instalación; "
+            "otra copia pacman/Flatpak puede seguir apareciendo en el menú."
+        )
+        return run_confirmation_dialog(
+            "Confirmar desinstalación", "Desinstalar", "Cancelar", summary,
+        )
     package = plan["package"]
     packages = plan["packages"]
     additional = [name for name in packages if name != package]
@@ -583,6 +1078,44 @@ def log_uninstall_error(message):
             log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} confirmation-dialog-error: {safe or 'sin detalle'}\n")
     except OSError:
         pass
+
+
+def log_uninstall_result(backend, target, result, verification):
+    """Record command output and postcondition without logging credentials."""
+    stdout = repr((result.stdout or "")[:1200])
+    stderr = repr((result.stderr or "")[:1200])
+    detail = (
+        f"backend={backend} target={target} returncode={result.returncode} "
+        f"stdout={stdout} stderr={stderr} verification={verification}"
+    )
+    safe = detail.replace("\x00", "").replace(str(Path.home()), "~")
+    try:
+        path = uninstall_log_path()
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as log:
+            log.write(
+                f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} uninstall-result: "
+                f"{safe[:3500]}\n"
+            )
+    except OSError:
+        pass
+
+
+def flatpak_ref_is_installed(ref, installation):
+    """Check one exact app ref in one exact Flatpak installation."""
+    flatpak = shutil.which("flatpak")
+    if not flatpak:
+        raise RuntimeError("No se encontró el comando flatpak.")
+    result = subprocess.run(
+        [flatpak, "list", "--app", f"--{installation}", "--columns=application"],
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        check=False, timeout=30,
+    )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        raise RuntimeError(detail or f"flatpak list terminó con código {result.returncode}")
+    return ref in {line.strip() for line in result.stdout.splitlines() if line.strip()}
 
 
 def run_confirmation_dialog(title, ok_label, cancel_label, text):
@@ -665,6 +1198,27 @@ def archive_and_remove_personal_entry(app):
         return False
 
 
+def remove_uninstalled_favorite(desktop_id):
+    if not desktop_id:
+        return
+    script = str(Path(__file__).resolve())
+    try:
+        state = subprocess.run(
+            [script, "--favorite-state", desktop_id],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            check=False, timeout=30,
+        )
+        if state.returncode != 0 or state.stdout.strip() != "yes":
+            return
+        subprocess.run(
+            [script, "--favorite-toggle", desktop_id],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            check=False, timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return
+
+
 def request_uninstall(app):
     plan = uninstall_plan(app)
     if not plan.get("ok"):
@@ -675,6 +1229,69 @@ def request_uninstall(app):
         return
     if not confirmation:
         subprocess.run(["notify-send", "Desinstalación cancelada", app["name"]], check=False)
+        return
+    if plan.get("backend") == "flatpak":
+        flatpak = shutil.which("flatpak")
+        if not flatpak:
+            subprocess.run(
+                ["notify-send", "No se pudo desinstalar",
+                 "No se encontró el comando flatpak."], check=False,
+            )
+            return
+        scope = "--system" if plan["installation"] == "system" else "--user"
+        try:
+            result = subprocess.run(
+                [flatpak, "uninstall", "--assumeyes", "--no-related",
+                 scope, plan["ref"]],
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                check=False, timeout=300,
+            )
+        except (OSError, subprocess.SubprocessError, TypeError) as error:
+            subprocess.run(
+                ["notify-send", "No se pudo desinstalar",
+                 f"{app['name']}: {error}"], check=False,
+            )
+            return
+        try:
+            still_installed = flatpak_ref_is_installed(
+                plan["ref"], plan["installation"]
+            )
+            verification = "still-installed" if still_installed else "absent"
+        except (OSError, subprocess.SubprocessError, RuntimeError) as error:
+            still_installed = None
+            verification = f"unknown: {error}"
+        log_uninstall_result(
+            "flatpak", f"{plan['ref']}@{plan['installation']}",
+            result, verification,
+        )
+        if result.returncode == 0 and still_installed is False:
+            remove_uninstalled_favorite(app["id"])
+            remove_recent_id(app["id"])
+            subprocess.run(
+                ["notify-send", "Desinstalación completada",
+                 f"Se quitó {plan['ref']} de Flatpak ({plan['installation']}). "
+                 "Otra copia de distinto origen puede seguir apareciendo; "
+                 "los datos personales y runtimes sin uso se conservaron."],
+                check=False,
+            )
+        else:
+            if result.returncode == 0 and still_installed is True:
+                error = (
+                    f"Flatpak devolvió éxito, pero {plan['ref']} sigue instalado "
+                    f"en {plan['installation']}."
+                )
+            elif result.returncode == 0:
+                error = (
+                    "Flatpak devolvió éxito, pero no se pudo verificar el estado "
+                    f"de {plan['ref']} en {plan['installation']}: {verification}."
+                )
+            else:
+                error = (result.stderr or result.stdout).strip().replace("\n", " ")
+            subprocess.run(
+                ["notify-send", "No se pudo desinstalar",
+                 error or f"Flatpak terminó con código {result.returncode}."],
+                check=False,
+            )
         return
     if not Path(UNINSTALL_ROOT_HELPER).is_file():
         subprocess.run(["notify-send", "Desinstalación no disponible", "Falta el helper administrador del paquete Wofi."], check=False)
@@ -689,16 +1306,56 @@ def request_uninstall(app):
         subprocess.run(["notify-send", "No se pudo desinstalar",
                         f"No se pudo iniciar pkexec: {error.strerror or error.__class__.__name__}"], check=False)
         return
+    try:
+        installed_query = subprocess.run(
+            ["pacman", "-Qq"], text=True, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, check=False, timeout=30,
+        )
+        if installed_query.returncode == 0:
+            package_still_installed = plan["package"] in set(
+                installed_query.stdout.splitlines()
+            )
+            verification = (
+                "still-installed" if package_still_installed else "absent"
+            )
+        else:
+            package_still_installed = None
+            verification = (
+                "unknown: " + (installed_query.stderr or installed_query.stdout).strip()
+            )
+    except (OSError, subprocess.SubprocessError) as error:
+        package_still_installed = None
+        verification = f"unknown: {error}"
+    log_uninstall_result(
+        "pacman", plan["package"], result, verification,
+    )
     if result.returncode == 0:
+        remove_uninstalled_favorite(app["id"])
+    if result.returncode == 0 and package_still_installed is False:
         remove_recent_id(app["id"])
         desktop_copy = remove_matching_desktop_copy(desktop_copy_snapshot)
         personal_entry = archive_and_remove_personal_entry(app)
-        detail = f"{app['name']} fue desinstalada correctamente. El menú se actualizará al abrirlo."
+        detail = (
+            f"Se quitó el paquete pacman {plan['package']} "
+            f"(entrada: {app['name']}). El menú se actualizará al abrirlo."
+        )
         if desktop_copy:
             detail += " Se quitó también su acceso directo del escritorio."
         if personal_entry:
             detail += " Se archivó y quitó su lanzador personal."
         subprocess.run(["notify-send", "Desinstalación completada", detail], check=False)
+    elif result.returncode == 0 and package_still_installed is True:
+        subprocess.run(
+            ["notify-send", "No se pudo desinstalar",
+             f"Pacman devolvió éxito, pero el paquete {plan['package']} sigue instalado."],
+            check=False,
+        )
+    elif result.returncode == 0:
+        subprocess.run(
+            ["notify-send", "No se pudo verificar la desinstalación",
+             f"No se confirmó que {plan['package']} haya desaparecido de pacman: {verification}."],
+            check=False,
+        )
     elif "no authentication agent" in f"{result.stderr}\n{result.stdout}".lower() or \
          "no polkit agent" in f"{result.stderr}\n{result.stdout}".lower():
         subprocess.run(["notify-send", "No hay agente de autenticación activo",
@@ -725,7 +1382,27 @@ def recent_apps(apps):
     return [by_id[value] for value in valid]
 
 
+def launch_application(app):
+    """Launch terminal-required desktop entries in Foot; delegate others to GIO."""
+    source = str(app["path"])
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    parser.optionxform = str
+    parser.read(source, encoding="utf-8")
+    entry = parser["Desktop Entry"]
+    if entry.getboolean("Terminal", fallback=False):
+        command = shlex.split(entry.get("Exec", ""))
+        command = [word for word in command if not re.search(r"%[fFuUdDnNickvm]", word)]
+        if not command:
+            raise ValueError(f"Entrada de terminal sin Exec utilizable: {source}")
+        subprocess.Popen(["foot", "-e", *command], start_new_session=True)
+    else:
+        subprocess.Popen(["gio", "launch", source], start_new_session=True)
+
+
 def main():
+    favorite_result = favorite_command(sys.argv[1:])
+    if favorite_result is not None:
+        return favorite_result
     if len(sys.argv) != 5 or sys.argv[1] != "--conf" or sys.argv[3] != "--style":
         print(f"Usage: {sys.argv[0]} --conf CONFIG --style CSS", file=sys.stderr)
         return 2
@@ -734,23 +1411,61 @@ def main():
     icons = icon_index()
     rows = []
     recents = recent_apps(apps)
+    theme = active_icon_theme()
+    theme_signature = icon_theme_signature(theme)
+    image_size = 24
+    try:
+        for line in Path(config).read_text(encoding="utf-8").splitlines():
+            key, separator, value = line.partition("=")
+            if separator and key.strip() == "image_size":
+                image_size = max(1, int(value.strip()))
+                break
+    except (OSError, ValueError):
+        pass
 
     def format_app(app):
-        icon = find_icon(app["icon"], icons, icon_fallbacks(app["categories"]))
+        icon = resolved_icon(app, icons, theme_signature)
+        if icon:
+            icon = cached_png(icon, theme_signature, image_size)
         label = app["name"].replace(":", " ")
         return f"img:{icon}:text:{label}" if icon else label
 
-    def marked_app(app, recent=False):
-        prefix = "__WOFI_RECENT_ITEM__" if recent else "__WOFI_APP_ITEM__"
+    def marked_app(app, kind="app"):
+        prefix = {
+            "recent": "__WOFI_RECENT_ITEM__",
+            "favorite": "__WOFI_FAVORITE_ITEM__",
+            "app": "__WOFI_APP_ITEM__",
+        }[kind]
         uninstallable = "-u1" if uninstall_eligible(app) else "-u0"
         return prefix + app["id"].encode("utf-8").hex() + uninstallable + "__" + format_app(app)
 
-    rows.extend((marked_app(app, True), app) for app in recents)
+    favorite_id_path = favorites_state_path()
+    try:
+        favorite_stat = favorite_id_path.stat()
+        favorite_signature = f"{favorite_stat.st_mtime_ns}:{favorite_stat.st_size}"
+    except OSError:
+        favorite_signature = "missing"
+    # The icon/plan cache remains intact; only list-derived favorites state is
+    # invalidated when its source file changes.
+    cache = persistent_cache()
+    if cache.get("favorite_list_signature") != favorite_signature:
+        cache.pop("favorite_list", None)
+        cache["favorite_list_signature"] = favorite_signature
+    favorites = favorite_apps(apps)
+    cache["favorite_list"] = [app["id"] for app in favorites]
+    favorite_ids = {app["id"] for app in favorites}
+
+    rows.extend((marked_app(app, "recent"), app) for app in recents)
+    if favorites:
+        rows.append(("__WOFI_FAVORITES_TITLE__Favoritas", None))
+    rows.extend((marked_app(app, "favorite"), app) for app in favorites)
     for app in apps:
-        rows.append((marked_app(app), app))
+        if app["id"] not in favorite_ids:
+            rows.append((marked_app(app), app))
 
     if not rows:
         return 0
+    flush_persistent_cache()
 
     # dmenu-print_line_num returns the stable line index, not the image markup.
     stamp = Path(f"/tmp/wofi-opened-at-{os.getuid()}")
@@ -799,8 +1514,8 @@ def main():
                 app = rows[index][1]
                 if app is not None:
                     try:
-                        subprocess.Popen(["gio", "launch", str(app["path"])], start_new_session=True)
-                    except OSError:
+                        launch_application(app)
+                    except (OSError, ValueError, configparser.Error):
                         return 0
                     write_recent_ids([app["id"], *[a["id"] for a in recents if a["id"] != app["id"]]][:4])
     return 0

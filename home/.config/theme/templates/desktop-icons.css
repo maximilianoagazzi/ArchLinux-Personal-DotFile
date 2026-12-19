@@ -11,44 +11,55 @@ window, #desktop-icons-root { background-color: transparent; }
 window { box-shadow: none; }
 .icon-cell {
   background-color: transparent;
-  border-radius: {{ui.radius_control_px}}px;
+  border-radius: {{shell.radius_control_px}}px;
   padding: 4px;
 }
 .icon-cell.hovered {
-  background-color: {{rgba0:derived.accent.hover,desktop_icons.hover_alpha}};
+  background-color: {{rgba0:derived.shell_surfaces.surface0,desktop_icons.hover_alpha}};
 }
 .icon-cell.selected {
-  background-color: {{rgba0:derived.accent.selected,ui.alpha_border}};
-  border: {{ui.border_width_px}}px solid {{rgba0:derived.accent.desktop_icon_border,desktop_icons.selected_border_alpha}};
+  background-color: {{rgba0:derived.shell_accent.selected,ui.alpha_border}};
+  border: {{ui.border_width_px}}px solid {{rgba0:ui.colors.blue,desktop_icons.selected_border_alpha}};
 }
 .icon-label {
-  font-family: "{{ui.font}}", "Noto Sans", sans-serif;
+  font-family: "{{shell.font}}", "Noto Sans", sans-serif;
   color: {{color.text}};
   font-size: {{desktop_icons.label_size_px}}px;
   text-shadow: 0 1px 2px rgba(0,0,0,0.90);
 }
 #desktop-icons-root.profile-small .icon-label { font-size: {{desktop_icons.label_small_px}}px; }
 #desktop-icons-root.profile-large .icon-label { font-size: {{desktop_icons.label_large_px}}px; }
+window.desktop-icons-context-popup {
+  background-color: transparent;
+  background-image: none;
+  box-shadow: none;
+}
+window.desktop-icons-context-popup.popup.csd decoration {
+  box-shadow: none;
+  border: none;
+}
 menu#desktop-context-menu {
-  background-color: {{rgba0:color.base,ui.alpha_window}};
-  border: none; border-radius: {{ui.radius_dunst_px}}px; padding: 4px;
+  background-color: {{rgba0:derived.shell_surfaces.base,shell.alpha_window}};
+  background-image: none;
+  border: none; border-radius: {{shell.radius_dunst_px}}px; padding: 4px;
 }
 menu#desktop-context-submenu {
-  color: {{color.text}}; background-color: {{rgba0:color.base,ui.alpha_window}}; background-image: none;
-  border: none; border-radius: {{ui.radius_dunst_px}}px; padding: 4px;
+  color: {{color.text}}; background-color: {{rgba0:derived.shell_surfaces.base,shell.alpha_window}}; background-image: none;
+  border: none; border-radius: {{shell.radius_dunst_px}}px; padding: 4px;
 }
 menu#desktop-context-menu menuitem, menu#desktop-context-submenu menuitem {
-  font-family: "{{ui.font}}", "Noto Sans", sans-serif;
-  color: {{color.text}}; font-size: {{ui.font_size_apps_px}}px; padding: 5px 9px; border: none; border-radius: {{ui.radius_wofi_window_px}}px;
+  font-family: "{{shell.font}}", "Noto Sans", sans-serif;
+  color: {{color.text}}; font-size: {{shell.font_size_apps_px}}px; padding: 5px 9px; border: none; border-radius: {{shell.radius_wofi_window_px}}px;
 }
 menu#desktop-context-menu menuitem:hover, menu#desktop-context-submenu menuitem:hover {
-  background-color: {{rgba0:derived.accent.hover,desktop_icons.hover_alpha}}; color: {{color.text}}; border: none;
+  background-color: {{rgba0:derived.shell_surfaces.surface0,desktop_icons.hover_alpha}}; color: {{color.text}}; border: none;
 }
 tooltip {
   color: {{color.text}};
-  background-color: {{rgba0:color.base,ui.alpha_window}};
-  border: {{ui.border_width_px}}px solid {{rgba0:derived.accent.desktop_icon_border,desktop_icons.selected_border_alpha}};
-  border-radius: {{ui.radius_dunst_px}}px;
+  background-color: {{rgba0:derived.shell_surfaces.base,shell.alpha_window}};
+  /* Sin borde: se conservan fondo, texto y transparencia. */
+  border: none;
+  border-radius: {{shell.radius_dunst_px}}px;
 }
 tooltip label {
   color: {{color.text}};

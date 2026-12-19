@@ -97,6 +97,9 @@ static gboolean closing;
 static gboolean outside_gesture_consumed;
 static int screen_width = 1280;
 static int screen_height = 720;
+static int monitor_origin_x;
+static int monitor_origin_y;
+static GdkMonitor *panel_monitor;
 static int popup_left;
 static int popup_top;
 static int popup_yoffset;
@@ -468,7 +471,7 @@ static gboolean poll_cursor_for_auto_close(gpointer data) {
         return G_SOURCE_CONTINUE;
     }
 
-    gboolean over_panel = in_panel(x, y);
+    gboolean over_panel = in_panel(x - monitor_origin_x, y - monitor_origin_y);
     if (over_panel) {
         cursor_outside_since_us = 0;
         cursor_poll_source = 0;
@@ -509,7 +512,8 @@ static gboolean on_window_motion(GtkWidget *widget, GdkEventMotion *event,
         return FALSE;
     }
     refresh_arch_button_geometry(g_get_monotonic_time());
-    if (point_in_arch_button((int)event->x, (int)event->y)) {
+    if (point_in_arch_button((int)event->x + monitor_origin_x,
+                             (int)event->y + monitor_origin_y)) {
         cursor_outside_since_us = 0;
         if (cursor_poll_source) {
             g_source_remove(cursor_poll_source);
@@ -581,7 +585,9 @@ static gboolean on_window_button_press(GtkWidget *widget, GdkEventButton *event,
         outside_gesture_consumed = TRUE;
         /* Begin closing before doing any AT-SPI/Wayland hit testing. */
         close_panel();
-        classify_outside_click_async(event->x, event->y);
+        /* AT-SPI reports global screen coordinates. */
+        classify_outside_click_async(event->x + monitor_origin_x,
+                                     event->y + monitor_origin_y);
         return TRUE;
     }
     return FALSE;
@@ -750,7 +756,7 @@ static void on_settings_clicked(GtkButton *button, gpointer data) {
     (void)data;
     DEBUG_LOG("settings clicked");
     char *argv[] = {
-        "/home/maxi/.local/bin/nwg-look-mocha", NULL
+        "/home/maxi/.local/bin/theme-editor", NULL
     };
     launch_and_close("settings", argv);
 }
@@ -1397,20 +1403,50 @@ static gboolean acquire_single_instance_lock(void) {
     return flock(lock_fd, LOCK_EX | LOCK_NB) == 0;
 }
 
-static void create_window(void) {
+/*
+ * The panel is a one-shot process started by a Waybar click, so the pointer
+ * is already over the Arch button when it starts.  Resolve the monitor from
+ * that position instead of assuming the primary: GDK reports no primary
+ * monitor on this setup, which always selected monitor 0 (HDMI-A-1).
+ */
+static void select_monitor_from_cursor(void) {
     GdkDisplay *display = gdk_display_get_default();
-    GdkMonitor *monitor = gdk_display_get_primary_monitor(display);
+    if (!display) {
+        return;
+    }
+
+    GdkMonitor *monitor = NULL;
+    int cursor_x = 0;
+    int cursor_y = 0;
+    if (read_cursor_position(&cursor_x, &cursor_y)) {
+        monitor = gdk_display_get_monitor_at_point(display, cursor_x, cursor_y);
+    }
+    if (!monitor) {
+        monitor = gdk_display_get_primary_monitor(display);
+    }
     if (!monitor) {
         monitor = gdk_display_get_monitor(display, 0);
     }
+    if (!monitor) {
+        return;
+    }
+
     GdkRectangle geometry = { 0 };
-    if (monitor) {
-        gdk_monitor_get_geometry(monitor, &geometry);
+    gdk_monitor_get_geometry(monitor, &geometry);
+    if (geometry.width <= 0 || geometry.height <= 0) {
+        return;
     }
-    if (geometry.width > 0) {
-        screen_width = geometry.width;
-        screen_height = geometry.height;
-    }
+
+    panel_monitor = monitor;
+    monitor_origin_x = geometry.x;
+    monitor_origin_y = geometry.y;
+    screen_width = geometry.width;
+    screen_height = geometry.height;
+}
+
+static void create_window(void) {
+    select_monitor_from_cursor();
+    GdkMonitor *monitor = panel_monitor;
 
     window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_widget_set_name(window, "user-panel-window");

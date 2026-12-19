@@ -1,0 +1,85 @@
+#!/usr/bin/python3
+"""Small GTK3 yes/no dialog used by Wofi Apps uninstall confirmation."""
+
+import sys
+from pathlib import Path
+
+try:
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gtk
+except Exception as error:
+    print(f"gtk3-confirmation: no se pudo cargar GTK3: {error}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+def main():
+    if len(sys.argv) != 5:
+        print(
+            f"uso: {sys.argv[0]} TITULO ACEPTAR CANCELAR MENSAJE",
+            file=sys.stderr,
+        )
+        return 2
+
+    title, accept_label, cancel_label, message = sys.argv[1:]
+    dialog = None
+    try:
+        Gtk.init([])
+        screen = Gdk.Screen.get_default()
+        if screen is None:
+            raise RuntimeError("no se encontró la pantalla GTK activa")
+        visual = screen.get_rgba_visual()
+        if visual is None:
+            raise RuntimeError("la pantalla GTK no ofrece un visual con canal alfa")
+        css_path = Path.home() / ".config/palette/system-dialogs.css"
+        provider = Gtk.CssProvider()
+        provider.load_from_path(str(css_path))
+        Gtk.StyleContext.add_provider_for_screen(
+            screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_USER
+        )
+
+        dialog = Gtk.Dialog(title=title)
+        dialog.set_name("system-dialog")
+        dialog.set_visual(visual)
+        dialog.set_modal(True)
+        dialog.set_resizable(False)
+        dialog.set_position(Gtk.WindowPosition.CENTER)
+        dialog.set_border_width(0)
+        dialog.add_button(cancel_label, Gtk.ResponseType.CANCEL)
+        dialog.add_button(accept_label, Gtk.ResponseType.OK)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+
+        content = dialog.get_content_area()
+        content.set_spacing(12)
+        content.set_margin_start(20)
+        content.set_margin_end(20)
+        content.set_margin_top(18)
+        content.set_margin_bottom(14)
+
+        label = Gtk.Label(label=message)
+        label.set_line_wrap(True)
+        label.set_max_width_chars(76)
+        label.set_xalign(0.0)
+        label.set_yalign(0.5)
+        content.pack_start(label, True, True, 0)
+
+        dialog.show_all()
+        response = dialog.run()
+    except Exception as error:
+        print(f"gtk3-confirmation: error al mostrar el diálogo: {error}", file=sys.stderr)
+        return 2
+    finally:
+        if dialog is not None:
+            dialog.destroy()
+
+    if response == Gtk.ResponseType.OK:
+        print("yes")
+        return 0
+    print("no")
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

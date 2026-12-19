@@ -1,0 +1,85 @@
+#!/usr/bin/python3
+"""Focus a workspace on the focused monitor without duplicating visibility."""
+
+import json
+from datetime import datetime
+from pathlib import Path
+import subprocess
+import sys
+
+HYPRCTL = "/usr/bin/hyprctl"
+LOG = Path.home() / ".cache" / "workspace-focus-local.log"
+
+
+def log_error(message):
+    try:
+        LOG.parent.mkdir(parents=True, exist_ok=True)
+        with LOG.open("a", encoding="utf-8") as stream:
+            stream.write(f"{datetime.now().astimezone().isoformat()} {message}\n")
+    except OSError:
+        pass
+
+
+def main():
+    if len(sys.argv) != 2:
+        return
+    try:
+        workspace = int(sys.argv[1])
+    except ValueError as error:
+        log_error(f"invalid workspace argument: {error}")
+        return
+    if not 1 <= workspace <= 10:
+        log_error(f"workspace out of range: {workspace}")
+        return
+
+    try:
+        result = subprocess.run(
+            [HYPRCTL, "monitors", "-j"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        if result.returncode != 0:
+            log_error(
+                f"query monitors failed (exit {result.returncode}): "
+                f"{result.stdout.strip()} {result.stderr.strip()}".strip()
+            )
+            return
+        monitors = json.loads(result.stdout)
+        current = next((monitor for monitor in monitors if monitor.get("focused")), None)
+        if current is None:
+            log_error("query monitors returned no focused monitor")
+            return
+
+        current_workspace = (current.get("activeWorkspace") or {}).get("id")
+        if current_workspace == workspace:
+            return
+        if any(
+            monitor.get("name") != current.get("name")
+            and (monitor.get("activeWorkspace") or {}).get("id") == workspace
+            for monitor in monitors
+        ):
+            return
+
+        dispatch = subprocess.run(
+            [
+                HYPRCTL,
+                "dispatch",
+                f'hl.dsp.focus({{ workspace = "{workspace}", on_current_monitor = true }})',
+            ],
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        if dispatch.returncode != 0:
+            log_error(
+                f"dispatch workspace {workspace} failed "
+                f"(exit {dispatch.returncode}): "
+                f"{dispatch.stdout.strip()} {dispatch.stderr.strip()}".strip()
+            )
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
+        log_error(f"workspace {workspace} failed: {error}")
+
+
+if __name__ == "__main__":
+    main()

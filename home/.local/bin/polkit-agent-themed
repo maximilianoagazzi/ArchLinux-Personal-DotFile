@@ -2,6 +2,12 @@
 set -euo pipefail
 
 agent=/usr/lib/polkit-kde-authentication-agent-1
+color_scheme="$HOME/.config/polkit-agent-theme/qt6ct/colors/PolkitPurple.conf"
+if [[ ! -r "$color_scheme" ]]; then
+    printf 'No se encuentra el esquema de color Qt generado por theme.toml: %s\n' \
+        "$color_scheme" >&2
+    exit 1
+fi
 runtime=${XDG_RUNTIME_DIR:-/run/user/$UID}
 lock="$runtime/polkit-agent-themed.lock"
 
@@ -12,10 +18,14 @@ if pgrep -f '^/usr/lib/polkit-kde-authentication-agent-1$' >/dev/null; then
     exit 0
 fi
 
+# Kirigami draws the dialog with Kirigami.Theme.backgroundColor, which follows
+# the QPalette window role. Forcing Material (QT_QUICK_CONTROLS_STYLE/CONF)
+# replaced that palette with Material's background and rendered the dialog near
+# black. Leaving qt6ct alone makes the agent use PolkitPurple.conf (#30243d).
 exec env \
     QT_QUICK_BACKEND=software \
-    QT_QPA_PLATFORMTHEME=gtk3 \
+    QT_QPA_PLATFORMTHEME=qt6ct \
     GTK_THEME=MochaPurple \
-    QT_QUICK_CONTROLS_STYLE=org.kde.desktop \
     XDG_CONFIG_HOME="$HOME/.config/polkit-agent-theme" \
+    XDG_DATA_HOME="$HOME/.local/share/polkit-agent-theme" \
     "$agent"

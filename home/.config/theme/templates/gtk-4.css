@@ -1,0 +1,74 @@
+/* GTK 4 / libadwaita named colors, rendered from the canonical theme roles. */
+@define-color accent_color {{fallback:ui.selection,derived.ui_accent.accent}};
+@define-color accent_bg_color {{fallback:ui.selection,derived.ui_accent.accent}};
+@define-color accent_fg_color {{fallback:ui.selection_text,color.base}};
+
+@define-color window_bg_color {{rgba-css:ui.app_background,ui.alpha_window}};
+@define-color window_fg_color {{ui.app_text}};
+@define-color view_bg_color {{rgba-css:ui.app_background,ui.alpha_window}};
+@define-color view_fg_color {{ui.app_text}};
+@define-color headerbar_bg_color {{rgba-css:ui.app_background,ui.alpha_window}};
+@define-color headerbar_fg_color {{ui.app_text}};
+@define-color card_bg_color {{rgba-css:ui.app_background,ui.alpha_window}};
+@define-color popover_bg_color {{rgba-css:ui.app_background,ui.alpha_window}};
+@define-color sidebar_bg_color {{rgba-css:ui.app_background,ui.alpha_window}};
+@define-color dialog_bg_color {{rgba-css:ui.app_background,ui.alpha_window}};
+
+@define-color error_color {{semantic.danger}};
+@define-color error_bg_color {{semantic.danger}};
+@define-color error_fg_color {{fallback:ui.selection_text,color.base}};
+@define-color warning_color {{semantic.warning}};
+@define-color warning_bg_color {{semantic.warning}};
+@define-color warning_fg_color {{fallback:ui.selection_text,color.base}};
+@define-color success_color {{semantic.success}};
+@define-color success_bg_color {{semantic.success}};
+@define-color success_fg_color {{fallback:ui.selection_text,color.base}};
+@define-color destructive_color {{semantic.danger}};
+@define-color destructive_bg_color {{semantic.danger}};
+@define-color destructive_fg_color {{fallback:ui.selection_text,color.base}};
+
+/* GTK 4 / libadwaita: same single translucent surface rule as GTK 3. */
+window,
+window.background {
+  background-color: {{rgba-css:ui.app_background,ui.alpha_window}};
+}
+
+{{#if-empty-omit:ui.gtk4_blur}}
+window.background {
+  backdrop-filter: blur(10px);
+}
+{{/if-empty-omit}}
+
+headerbar,
+.view,
+navigation-sidebar,
+listview,
+textview > text,
+scrolledwindow {
+  background-color: transparent;
+  background-image: none;
+}
+
+popover.background,
+popover > contents,
+menu {
+  background-color: {{rgba-css:ui.app_background,ui.alpha_window}};
+}
+
+button {
+  background-color: {{derived.ui_surfaces.control}};
+  background-image: none;
+  border-color: {{derived.ui_surfaces.border}};
+  box-shadow: none;
+}
+button:hover {
+  background-color: {{derived.ui_surfaces.hover}};
+}
+button:active,
+button:checked {
+  background-color: {{derived.ui_surfaces.pressed}};
+}
+entry {
+  background-color: {{derived.ui_surfaces.input}};
+  background-image: none;
+}

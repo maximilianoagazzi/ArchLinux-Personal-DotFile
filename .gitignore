@@ -49,3 +49,24 @@ home/.config/okularrc
 home/.config/gwenviewrc
 home/.config/QtProject.conf
 home/.config/Kitware/
+# Backup/editor variants and credential/config files
+*.orig
+auth.json
+**/auth.json
+.env*
+**/.env*
+
+# Tailscale and Hamachi local configuration/state (never version)
+home/.config/tailscale/
+home/.local/share/tailscale/
+home/.local/state/tailscale/
+home/.config/hamachi/
+home/.local/share/hamachi/
+home/.local/state/hamachi/
+**/tailscaled.state
+**/tailscaled.conf
+**/hamachi*.conf
+**/hamachi*.key
+
+# Per-user runtime state
+home/.local/state/

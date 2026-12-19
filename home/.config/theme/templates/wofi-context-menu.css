@@ -5,7 +5,7 @@ window, #context-root, #context-fixed {
 }
 
 #wofi-apps-context-menu {
-  background-color: {{rgba0:color.base,ui.alpha_window}};
+  background-color: {{rgba0:derived.shell_surfaces.base,shell.alpha_window}};
   border: none;
   border-radius: {{context_menu.radius_menu_px}}px;
   padding: 4px;
@@ -14,8 +14,8 @@ window, #context-root, #context-fixed {
 
 menuitem#apps-context-item {
   color: {{color.text}};
-  font-family: "{{ui.font}}";
-  font-size: {{ui.font_size_apps_px}}px;
+  font-family: "{{shell.font}}";
+  font-size: {{shell.font_size_apps_px}}px;
   font-weight: 400;
   padding: 5px 9px;
   margin: 0;
@@ -26,7 +26,7 @@ menuitem#apps-context-item {
 
 menuitem#apps-context-item.context-hover,
 menuitem#apps-context-item:hover {
-  background-color: {{rgba0:derived.accent.hover,context_menu.hover_alpha}};
+  background-color: {{rgba0:derived.shell_accent.hover,context_menu.hover_alpha}};
   color: {{color.text}};
 }
 

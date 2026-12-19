@@ -1,0 +1,22 @@
+// -*- mode: jsonc -*-
+{
+    "layer": "top",
+    "position": "top",
+    "height": 36,
+    "spacing": 0,
+    "modules-left": [
+        "group/left",
+        "group/spotify"
+    ],
+    "modules-center": [
+        "group/wins"
+    ],
+    "modules-right": [
+        "group/volume",
+        "group/network",
+        "group/system"
+    ],
+    "include": [
+        "~/.config/waybar/modules.json"
+    ]
+}

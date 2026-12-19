@@ -643,11 +643,12 @@ def window_selector(address):
     return lua_string(f"address:{address}")
 
 
-def move_window(address, workspace):
+def move_window(address, workspace, monitor=None):
     workspace_arg = lua_string(workspace) if isinstance(workspace, str) else str(int(workspace))
+    monitor_arg = f"monitor={lua_string(monitor)}, " if monitor else ""
     dispatch(
         "hl.dsp.window.move({"
-        f"workspace={workspace_arg}, follow=false, "
+        f"{monitor_arg}workspace={workspace_arg}, follow=false, "
         f"window={window_selector(address)}"
         "})"
     )
@@ -783,7 +784,7 @@ def save_state(state, state_path):
             os.unlink(temp_path)
 
 
-def ordered_visible(clients, state, active_workspace):
+def ordered_visible(clients, state, active_workspace, monitor_id=None):
     active_id = active_workspace.get("id")
     minimized = state["minimized"]
     visible = []
@@ -794,17 +795,32 @@ def ordered_visible(clients, state, active_workspace):
         address = client["address"]
         record = minimized.get(address)
         if workspace.get("name") == SPECIAL_NAME:
-            if record and record.get("workspace_id") == active_id:
+            if (record and record.get("workspace_id") == active_id
+                    and (monitor_id is None or record.get("monitor") == monitor_id)):
                 visible.append(client)
-        elif workspace.get("id") == active_id:
+        elif (workspace.get("id") == active_id
+              and (monitor_id is None or client.get("monitor") == monitor_id)):
             visible.append(client)
     return sorted(visible, key=lambda client: int(client["address"], 16))
 
 
-def build_snapshot():
+def build_snapshot(output_name=None):
     """Build the complete six-slot state from one Hyprland observation."""
     clients = hypr_json("clients")
-    active_workspace = hypr_json("activeworkspace")
+    monitor_id = None
+    if output_name:
+        monitor = next(
+            (item for item in hypr_json("monitors") if item.get("name") == output_name),
+            None,
+        )
+        if monitor is None:
+            return {"version": 1, "style": style_number(), "visible": 0,
+                    "slots": [{"text": "", "tooltip": "", "class": ["empty"]}
+                              for _ in range(SLOT_COUNT)]}
+        monitor_id = monitor.get("id")
+        active_workspace = monitor.get("activeWorkspace") or {}
+    else:
+        active_workspace = hypr_json("activeworkspace")
     active_address = (hypr_json("activewindow") or {}).get("address")
     style = style_number()
     catalog = None
@@ -816,7 +832,7 @@ def build_snapshot():
             catalog = None
 
     with locked_state(clients) as (state, state_path, changed):
-        visible = ordered_visible(clients, state, active_workspace)
+        visible = ordered_visible(clients, state, active_workspace, monitor_id)
         if changed:
             save_state(state, state_path)
         displayed_count = min(len(visible), SLOT_COUNT)
@@ -900,8 +916,12 @@ def sync_slots(notify=True):
     return snapshot, payload
 
 
-def render(index):
-    snapshot, _payload = store_snapshot()
+def render(index, output_name=None):
+    output_name = output_name or os.environ.get("WAYBAR_OUTPUT_NAME", "").strip()
+    if output_name:
+        snapshot = build_snapshot(output_name)
+    else:
+        snapshot, _payload = store_snapshot()
     slot = snapshot["slots"][index - 1] if 1 <= index <= SLOT_COUNT else {
         "text": "", "tooltip": "", "class": ["empty"]
     }
@@ -1298,6 +1318,12 @@ def daemon():
 
 
 def prepare():
+    # style.css imports taskbar-icons.css unconditionally, but the icon catalog
+    # (and therefore that sheet) is only generated for STYLE=2. Keep an empty
+    # sheet for STYLE=1 so Waybar can start on a clean install before any slot
+    # is rendered.
+    if not ICON_CSS.exists():
+        atomic_write(ICON_CSS, "")
     store_snapshot()
 
 
@@ -1312,8 +1338,18 @@ def monitor_origins():
     return result
 
 
+def monitor_name_for_record(record):
+    name = record.get("monitor_name")
+    if name:
+        return name
+    monitor_id = record.get("monitor")
+    if monitor_id is None:
+        return None
+    return monitor_origins().get(str(monitor_id), {}).get("name")
+
+
 def restore_geometry(address, record):
-    # Restore floating state before applying the saved monitor-local geometry.
+    # `clients.at` and relative=false window.move both use global coordinates.
     set_floating(address, bool(record.get("floating")))
     if not record.get("floating"):
         # Tiled geometry belongs to the layout; returning the window to its
@@ -1322,9 +1358,8 @@ def restore_geometry(address, record):
 
     size = record.get("size") or [0, 0]
     at = record.get("at") or [0, 0]
-    origin = record.get("monitor_origin") or {"x": 0, "y": 0}
     width, height = int(size[0]), int(size[1])
-    x, y = int(at[0]) - int(origin.get("x", 0)), int(at[1]) - int(origin.get("y", 0))
+    x, y = int(at[0]), int(at[1])
     selector = window_selector(address)
     dispatch(
         "hl.dsp.window.resize({"
@@ -1374,7 +1409,7 @@ def restore_address(address):
             return False
         pause_window_mode_memory()
         origin = record.get("workspace_id") or record.get("workspace_name")
-        move_window(address, origin)
+        move_window(address, origin, monitor_name_for_record(record))
         restore_geometry(address, record)
         mode = record.get("mode")
         if mode in {"fullscreen", "maximize"}:
@@ -1394,15 +1429,25 @@ def restore_address(address):
 
 def toggle(index):
     clients = hypr_json("clients")
-    active_workspace = hypr_json("activeworkspace")
+    cursor_x, cursor_y = cursor_position()
+    monitors = hypr_json("monitors")
+    monitor = next(
+        (item for item in monitors
+         if item.get("x", 0) <= cursor_x < item.get("x", 0) + item.get("width", 0)
+         and item.get("y", 0) <= cursor_y < item.get("y", 0) + item.get("height", 0)),
+        None,
+    )
+    monitor_id = monitor.get("id") if monitor else None
+    active_workspace = (
+        (monitor.get("activeWorkspace") or {}) if monitor else hypr_json("activeworkspace")
+    )
     with locked_state(clients) as (state, state_path, changed):
-        visible = ordered_visible(clients, state, active_workspace)
+        visible = ordered_visible(clients, state, active_workspace, monitor_id)
         if changed:
             save_state(state, state_path)
         if index < 1 or index > SLOT_COUNT or index > len(visible):
             return
 
-        cursor_x, cursor_y = cursor_position()
         client = visible[index - 1]
         address = client["address"]
         workspace = client.get("workspace") or {}
@@ -1412,7 +1457,7 @@ def toggle(index):
         if minimized:
             pause_window_mode_memory()
             origin_workspace = record.get("workspace_id") or record.get("workspace_name")
-            move_window(address, origin_workspace)
+            move_window(address, origin_workspace, monitor_name_for_record(record))
             restore_geometry(address, record)
             mode = record.get("mode")
             if mode in {"fullscreen", "maximize"}:
@@ -1433,6 +1478,7 @@ def toggle(index):
                 "workspace_id": workspace.get("id"),
                 "workspace_name": workspace.get("name"),
                 "monitor": client.get("monitor"),
+                "monitor_name": monitor_origin.get("name"),
                 "monitor_origin": monitor_origin,
                 "at": client.get("at") or [0, 0],
                 "size": client.get("size") or [0, 0],
@@ -1473,6 +1519,7 @@ def minimize_address(address):
             "workspace_id": workspace.get("id"),
             "workspace_name": workspace.get("name"),
             "monitor": client.get("monitor"),
+            "monitor_name": monitor_origin.get("name"),
             "monitor_origin": monitor_origin,
             "at": client.get("at") or [0, 0],
             "size": client.get("size") or [0, 0],
@@ -1499,7 +1546,16 @@ def main():
         else:
             prepare()
         return
-    if len(sys.argv) != 3 or sys.argv[1] not in {"render", "toggle", "minimize", "restore"}:
+    if (sys.argv[1] if len(sys.argv) > 1 else "") == "render" and len(sys.argv) in {3, 4}:
+        try:
+            render(int(sys.argv[2]), sys.argv[3] if len(sys.argv) == 4 else None)
+        except (OSError, ValueError, KeyError, subprocess.CalledProcessError,
+                json.JSONDecodeError, RuntimeError, IndexError) as error:
+            print(f"waybar-window-toggle: {error}", file=sys.stderr)
+            print(json.dumps({"text": "!", "tooltip": str(error), "class": ["error"]}))
+            raise SystemExit(1)
+        return
+    if len(sys.argv) != 3 or sys.argv[1] not in {"toggle", "minimize", "restore"}:
         raise SystemExit(
             f"usage: {sys.argv[0]} render|toggle SLOT | minimize ADDRESS | restore ADDRESS | "
             "daemon|daemon-start|snapshot|prepare"
@@ -1511,16 +1567,10 @@ def main():
         if sys.argv[1] == "restore":
             restore_address(sys.argv[2])
             return
-        index = int(sys.argv[2])
-        if sys.argv[1] == "render":
-            render(index)
-        else:
-            toggle(index)
+        toggle(int(sys.argv[2]))
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError,
             json.JSONDecodeError, RuntimeError, IndexError) as error:
         print(f"waybar-window-toggle: {error}", file=sys.stderr)
-        if sys.argv[1] == "render":
-            print(json.dumps({"text": "!", "tooltip": str(error), "class": ["error"]}))
         raise SystemExit(1)
 
 

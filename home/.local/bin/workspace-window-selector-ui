@@ -337,6 +337,22 @@ def load_theme_css():
         font_match = re.search(r"font-family:\s*([^;]+);", css)
         if font_match:
             font = font_match.group(1).strip()
+    with (Path.home() / ".config/theme/theme.toml").open("rb") as theme_file:
+        theme = tomllib.load(theme_file)
+    color = theme["color"]
+    ui = theme.get("ui", {})
+    selection = ui.get("selection")
+    if not isinstance(selection, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", selection):
+        selection = color["accent"]
+    selection_text = ui.get("selection_text")
+    if not isinstance(selection_text, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", selection_text):
+        selection_text = color["base"]
+    app_text = ui.get("app_text")
+    if not isinstance(app_text, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", app_text):
+        raise ValueError("theme.toml ui.app_text must be a #RRGGBB color")
+    definitions["selection"] = selection
+    definitions["selection-text"] = selection_text
+    definitions["app-text"] = app_text
     palette_path = Path.home() / ".config/palette/palette.conf"
     palette = {}
     try:
@@ -349,22 +365,24 @@ def load_theme_css():
     definitions["border-start"] = palette.get("PALETTE_BORDER_ACTIVE_START", definitions.get("border-start", "transparent"))
     definitions["border-end"] = palette.get("PALETTE_BORDER_ACTIVE_END", definitions.get("border-end", "transparent"))
     definitions["base"] = theme_base_rgba()
-    needed = {"text", "subtext", "lavender", "base", "border-start", "border-end"}
+    needed = {"text", "subtext", "lavender", "base", "border-start", "border-end",
+              "selection", "selection-text", "app-text"}
     missing = needed.difference(definitions)
     if missing:
         raise RuntimeError("generated Wofi theme lacks: " + ", ".join(sorted(missing)))
     colors = "\n".join(f"@define-color {name} {value};" for name, value in definitions.items())
     return f"""
 {colors}
-* {{ font-family: {font}; }}
-window {{ background-color: transparent; border: none; box-shadow: none; }}
-.panel {{ background-color: @base; border: none; box-shadow: none; border-radius: {BORDER_RADIUS}px; padding: {PANEL_PADDING + WINDOW_GUTTER}px; margin: 0; }}
-flowbox {{ background-color: transparent; border: none; box-shadow: none; margin: 0; padding: 0; }}
-flowbox flowboxchild {{ background-color: transparent; border: none; box-shadow: none; margin: 0; padding: 0; }}
-.card, .card:focus {{ background-color: transparent; border: 1px solid transparent; box-shadow: none; outline-style: none; outline-width: 0; border-radius: {max(6, BORDER_RADIUS - 5)}px; padding: 0; margin: 0; }}
-.card.selected {{ background-color: alpha(@lavender, 0.20); border-color: @lavender; }}
-.app-name {{ color: @text; font-size: 13px; font-weight: 600; }}
-.state {{ color: @subtext; font-size: 10px; }}
+#window-switcher * {{ font-family: {font}; }}
+#window-switcher {{ background-color: transparent; border: none; box-shadow: none; }}
+#window-switcher .panel {{ background-color: @base; border: none; box-shadow: none; border-radius: {BORDER_RADIUS}px; padding: {PANEL_PADDING + WINDOW_GUTTER}px; margin: 0; }}
+#window-switcher flowbox {{ background-color: transparent; border: none; box-shadow: none; margin: 0; padding: 0; }}
+#window-switcher flowbox flowboxchild {{ background-color: transparent; border: none; box-shadow: none; margin: 0; padding: 0; }}
+#window-switcher .card, #window-switcher .card:focus {{ background-color: transparent; border: 1px solid transparent; box-shadow: none; outline-style: none; outline-width: 0; border-radius: {max(6, BORDER_RADIUS - 5)}px; padding: 0; margin: 0; }}
+#window-switcher .card.selected {{ background-color: alpha(@selection, 0.28); border-color: @selection; }}
+#window-switcher .card.selected .app-name {{ color: @app-text; }}
+#window-switcher .app-name {{ color: @text; font-size: 13px; font-weight: 600; }}
+#window-switcher .state {{ color: @subtext; font-size: 10px; }}
 """
 
 
@@ -448,13 +466,14 @@ def run_ui(rows, preview=False, initial_index=0):
     provider = Gtk.CssProvider()
     provider.load_from_data(theme_css.encode("utf-8"))
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
-                                              Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+                                              Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
     window = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
     window.set_decorated(False)
     window.set_resizable(False)
     window.set_default_size(width, height)
     window.set_size_request(width, height)
     window.set_title("Window switcher")
+    window.set_name("window-switcher")
     GtkLayerShell.init_for_window(window)
     GtkLayerShell.set_layer(window, GtkLayerShell.Layer.OVERLAY)
     GtkLayerShell.set_namespace(window, "window-switcher")

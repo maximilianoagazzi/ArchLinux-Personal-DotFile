@@ -2,6 +2,7 @@
 """Waybar workspace labels and Lua dispatcher helper for Hyprland 0.56+."""
 
 import json
+import os
 import subprocess
 import sys
 
@@ -14,6 +15,31 @@ def hypr_json(*args):
         [HYPRCTL, *args, "-j"], check=True, capture_output=True, text=True
     )
     return json.loads(result.stdout)
+
+
+def output_context():
+    """Return this bar's monitor, its active workspace, and the other active IDs."""
+    monitors = hypr_json("monitors")
+    output_name = os.environ.get("WAYBAR_OUTPUT_NAME", "").strip()
+    current = next(
+        (monitor for monitor in monitors if monitor.get("name") == output_name),
+        None,
+    )
+    if current is None:
+        current = next((monitor for monitor in monitors if monitor.get("focused")), None)
+    if current is None:
+        return "", hypr_json("activeworkspace"), set()
+
+    output_name = current.get("name", "")
+    active_workspace = current.get("activeWorkspace") or {}
+    other_active = {
+        int(active["id"])
+        for monitor in monitors
+        if monitor.get("name") != output_name
+        if (active := monitor.get("activeWorkspace"))
+        and active.get("id") is not None
+    }
+    return output_name, active_workspace, other_active
 
 
 def focus_workspace(workspace):
@@ -34,7 +60,15 @@ def switch(workspace):
     workspace = int(workspace)
     if workspace not in WORKSPACES:
         raise ValueError("workspace must be in 1..5")
-    focus_workspace(workspace)
+    try:
+        subprocess.run(
+            ["/usr/bin/python3", "/home/maxi/.local/bin/workspace-focus-local", str(workspace)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except OSError:
+        return
 
 
 def arrow(direction):
@@ -59,13 +93,20 @@ def arrow(direction):
 
 
 def render_current():
-    active = int(hypr_json("activeworkspace").get("id", 1))
+    _output, active_workspace, _other_active = output_context()
+    active = int(active_workspace.get("id", 1))
     print(json.dumps({"text": f"{active} ▾", "class": ["current"]}, ensure_ascii=False))
 
 
 def render_number(workspace):
-    active = int(hypr_json("activeworkspace").get("id", 1))
-    classes = ["active"] if active == workspace else ["inactive"]
+    _output_name, active_workspace, other_active = output_context()
+    active = int(active_workspace.get("id", 1))
+    if active == workspace:
+        classes = ["active"]
+    elif workspace in other_active:
+        classes = ["other-monitor"]
+    else:
+        classes = ["inactive"]
     print(json.dumps({"text": str(workspace), "class": classes}))
 
 

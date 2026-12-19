@@ -69,7 +69,7 @@ Rectangle {
             password.forceActiveFocus()
             return
         }
-        sddm.login(userModel.lastUser, password.text, sessionPicker.visible ? sessionPicker.index : preferredSessionIndex)
+        sddm.login(userModel.lastUser || "maxi", password.text, sessionPicker.visible ? sessionPicker.index : preferredSessionIndex)
     }
 
     function spanishDate() {
