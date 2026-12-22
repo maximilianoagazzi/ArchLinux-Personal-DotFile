@@ -27,8 +27,9 @@ f5f2fbea86c8a0a08a3216cf9388530fef4fcf4eaeefb01a40b1d6dd5a4a0dc1  ./home/.config
 7b95f2acdae4c5b1e5d75cafd8934cb2e2189ae027f8a2fafa9d71e1c7aee1c4  ./home/.config/hypr/hyprpaper.conf
 95da72ca2c7df78e29499189275cfb206b70b59ad8852d733bbff64d646e6538  ./home/.config/palette/palette.conf
 459d46928bcf200bb50584c299d3fb497f3a2263a04f10f4a0302b3e5e6c596c  ./home/.config/systemd/user/alsa-mic-hotplug.service
-ca7331e2fa00bb2d15a2ec0e4cd33958dfefe5de5ea9e775f9face41effb9275  ./home/.config/systemd/user/alsa-mic-restore.service
+b153e893a06778c5d7939db9cb7a9a6fd5a012f52027d8bdb38dfa525e449e66  ./home/.config/systemd/user/alsa-mic-restore.service
 d4ab38c0cd35ba69074a61b5a20033c42fa2f382b7a49f5f0c9407d70f88a47b  ./home/.config/systemd/user/polkit-gnome-agent.service
+43924dab3f226bcbb2d506e90d08e948439936bfc551cdfae87494e4df37f3f0  ./home/.config/alsa-mic/profile.conf
 0e45c2897b4ae31fc488005a9a7399f25f9e821178e4a8d14a3f56c5595da7d3  ./home/.config/theme/generate.py
 eb0c35da30d1091e4e817708b50e92e0f954eedb438e390d7bc9e358133d739b  ./home/.config/theme/profiles/phase9d-app-bars.toml
 bed9c3bb690f6a6db1bff1e6b1c81f5ac74822bfedd7da791f4cc609b4654def  ./home/.config/theme/profiles/user/mocha-purple.toml
@@ -105,7 +106,7 @@ b8a23b5b42205f0a5033329b1b54197e8e3130e551ddbb79ff3f5ff3ace08c1f  ./home/.local/
 8ecfef5adac56b6f458fbead43ca758b998f63d7d46b02c9afe1c01be7964260  ./home/.local/bin/nwg-look-mocha
 45ba42cc197904c5b188dbb0ca4db065fee4e46af7124fdbd6e3d280bdc4dc1d  ./home/.local/bin/polkit-agent-themed
 c32ddb69d4ff6eea9ff508cf6a44b71d900bdac39615cf0c0166ecf9532b6225  ./home/.local/bin/polkit-agent-theme-generate
-a53527671bc85fbf3a31b8b718045f939acf8a4d4d2f7ef0bf05501662ff47c9  ./home/.local/bin/restore-alsa-mic-controls
+bf333ebf3ba795504f854a2628764885cd32d4ee51dac17f769e7250e51241cc  ./home/.local/bin/restore-alsa-mic-controls
 542f6adf6f90fbd02e931ec788695800b5a2cf553482dd0a5d1ed6b20c63c27b  ./home/.local/bin/theme
 42a1ab709ddee84fa4c0559d54958f34434eeef38090ae2c83f75c400a30991d  ./home/.local/bin/theme-editor
 4cee044db2bc9e249ad370c14d9dd2ff299efad0ecb8d9276176426d3db08f9c  ./home/.local/bin/theme-waybar-position
@@ -166,7 +167,7 @@ ba7b506d4321d857d090682bf32a69490f12df2f13e27e181a723c3c77270cea  ./home/.local/
 a36e36c9522d12403b7ea2f60dc8b6adfb70c98151909533dc03e1a2c419d993  ./home/.local/share/themes/MochaNeutral/index.theme
 bdbaa42537d1f735e13e584ca405c3be66a15cc7707edf1b4d08c8453a8b3596  ./home/.local/share/themes/MochaPurple/gtk-3.0/gtk.css
 09290dc2ecbe750403407d14c36a4d92b9c9b52f02c56bfd036de646406debb4  ./home/.local/share/themes/MochaPurple/index.theme
-84b1716d06f34f9f9894eb5a370b7eb8f16308c4fa5d9300c29f420e57073d74  ./INSTALL.md
+37abed8e869f5a50b2cdb31e9efdcf426ef03290bf99ad18f13872dbd2a2869c  ./INSTALL.md
 cba283c436f34097733217a770c55c237e488dc9e105ba216e9e4d61538189b9  ./install.sh
 f06868012729027fee3fcc165e0cf18754d7b0b457ff95eb06d3e5dfb23707a3  ./packages-aur.txt
 c422bc69124de4c1ae859e271a4bb7473239e9ddf2a8b4ded58f485716092104  ./packages-desktop-apps.md
@@ -197,4 +198,4 @@ db46ca041041e38aba0e5b1eb5e8b0ab24522ef2b14473f5d9bd3a7fbd540971  ./system/sddm/
 952b9ae675290b231999d5e5ed61f530c273b5f9491db388c25b961dd6097260  ./system/sddm/themes/mocha-neutral-login/Main.qml
 b61fd908c1d63f0cb48d4df6deca53d04051751b10594c875927499a707c1752  ./system/sddm/themes/mocha-neutral-login/metadata.desktop
 a371ee2822ab833c1349cbe193bf4b9292d6ab6b49a22b525fc1dcd95aa933c1  ./system/sddm/themes/mocha-neutral-login/theme.conf
-f826be5bf3a6a355568253815597b52c1888ee5ae240d45f68795cb2d7e12748  ./tests/test_alsa_mic_hotplug.py
+80d1e9d37362b348da2573439cd2fb0ec5b70ac350208d2ed57116ff96ebc010  ./tests/test_alsa_mic_hotplug.py

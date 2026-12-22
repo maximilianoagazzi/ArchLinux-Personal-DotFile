@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Restore only saved ALC897 Capture and Front Mic Boost controls."""
 import argparse
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -8,12 +9,18 @@ import sys
 import time
 
 STATE_FILE = Path("/var/lib/alsa/asound.state")
+PROFILE_FILE = Path.home() / ".config/alsa-mic/profile.conf"
 CARD_ID = "Generic_1"
 STATE_CONTROLS = {
     "Capture Volume": "Capture Volume",
     "Front Mic Boost Volume": "Front Mic Boost Volume",
 }
 MIXER_CONTROLS = tuple(STATE_CONTROLS)
+PROFILE_CONTROLS = {
+    "capture": "Capture Volume",
+    "boost": "Front Mic Boost Volume",
+}
+PROFILE_RANGES = {"capture": (0, 63), "boost": (0, 3)}
 
 
 def run(args):
@@ -51,6 +58,88 @@ def saved_values():
     if missing:
         raise RuntimeError(f"missing saved mixer control(s): {', '.join(sorted(missing))}")
     return result
+
+
+def validate_profile_value(key, value):
+    low, high = PROFILE_RANGES[key]
+    if not low <= value <= high:
+        raise RuntimeError(f"{key} must be between {low} and {high}, got {value}")
+
+
+def profile_values():
+    values = {}
+    for raw in PROFILE_FILE.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if "=" not in line:
+            raise RuntimeError(f"invalid profile line: {raw!r}")
+        key, raw_value = (part.strip() for part in line.split("=", 1))
+        if key not in PROFILE_CONTROLS or key in values:
+            raise RuntimeError(f"unknown or duplicate profile key: {key!r}")
+        if not re.fullmatch(r"\d+", raw_value):
+            raise RuntimeError(f"{key} must be an integer")
+        value = int(raw_value)
+        validate_profile_value(key, value)
+        values[key] = value
+    missing = set(PROFILE_CONTROLS) - values.keys()
+    if missing:
+        raise RuntimeError(f"missing profile value(s): {', '.join(sorted(missing))}")
+    return {
+        control: (values[key], values[key])
+        for key, control in PROFILE_CONTROLS.items()
+    }
+
+
+def targets_and_source():
+    if PROFILE_FILE.is_file():
+        return profile_values(), PROFILE_FILE
+    return saved_values(), STATE_FILE
+
+
+def sget_value(output, key):
+    prefix = r"Capture\s+" if key == "capture" else ""
+    found = re.findall(
+        rf"(?m)^\s*Front (Left|Right):\s*{prefix}(\d+)(?=\s|\[|$)",
+        output,
+    )
+    channels = {channel: int(value) for channel, value in found}
+    if set(channels) != {"Left", "Right"}:
+        raise RuntimeError(f"could not read both channels for {key} using amixer sget")
+    if channels["Left"] != channels["Right"]:
+        raise RuntimeError(f"stereo channels differ for {key}: {channels}")
+    value = channels["Left"]
+    validate_profile_value(key, value)
+    return value
+
+
+def save_profile():
+    card = card_number()
+    values = {}
+    for key, control in (("capture", "Capture"), ("boost", "Front Mic Boost")):
+        output = run(["/usr/bin/amixer", "-c", card, "sget", control])
+        values[key] = sget_value(output, key)
+
+    print(f"Current ALSA values: capture={values['capture']} boost={values['boost']}")
+    try:
+        answer = input(f"Save these values to {PROFILE_FILE}? [y/N] ")
+    except EOFError:
+        raise RuntimeError("confirmation required; profile was not saved") from None
+    if answer.strip().casefold() not in {"y", "yes"}:
+        print("Profile not saved.")
+        return
+
+    PROFILE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temporary = PROFILE_FILE.with_name(f".{PROFILE_FILE.name}.{os.getpid()}.tmp")
+    try:
+        temporary.write_text(
+            f"capture={values['capture']}\nboost={values['boost']}\n",
+            encoding="utf-8",
+        )
+        temporary.replace(PROFILE_FILE)
+    finally:
+        temporary.unlink(missing_ok=True)
+    print(f"Saved microphone profile: {PROFILE_FILE}")
 
 
 def card_number():
@@ -121,16 +210,24 @@ def main():
         "--dry-run", action="store_true",
         help="show target values without changing mixer controls",
     )
+    parser.add_argument(
+        "--save-profile", action="store_true",
+        help="read current Capture and Front Mic Boost with sget and save after confirmation",
+    )
     args = parser.parse_args()
 
-    targets = saved_values()
+    if args.save_profile:
+        save_profile()
+        return
+
+    targets, source = targets_and_source()
     card = card_number()
     if not args.now:
         wait_for_wireplumber_source(card)
     before = mixer_snapshot(card)
     expected_keys = {("MIXER", name, 0) for name in MIXER_CONTROLS}
 
-    print(f"ALSA card {CARD_ID} (card {card}); saved values from {STATE_FILE}:")
+    print(f"ALSA card {CARD_ID} (card {card}); target values from {source}:")
     for name, values in targets.items():
         key = ("MIXER", name, 0)
         print(f"  {name}: current={before.get(key, 'missing')} target={','.join(map(str, values))}")

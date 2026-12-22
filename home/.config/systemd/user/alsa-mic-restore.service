@@ -2,8 +2,6 @@
 Description=Restore saved ALC897 microphone gains after PipeWire/WirePlumber
 Wants=pipewire.service pipewire-pulse.service wireplumber.service
 After=pipewire.service pipewire-pulse.service wireplumber.service
-ConditionPathExists=/var/lib/alsa/asound.state
-
 [Service]
 Type=oneshot
 RemainAfterExit=yes

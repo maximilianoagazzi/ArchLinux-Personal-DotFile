@@ -12,6 +12,8 @@
 
 **Fondos:** colocar imágenes y videos en `~/Imágenes/Wallpapers`. El rotador reconoce `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` y `.mp4`; no copies fondos al repositorio.
 
+**Perfil del micrófono:** los valores objetivo están en `~/.config/alsa-mic/profile.conf` (también versionado en `home/.config/alsa-mic/profile.conf`), con `capture=53` y `boost=2`. Para ajustar manualmente, editá esos valores; `capture` admite 0–63 y `boost` 0–3. Para guardar los valores actuales del mezclador, ejecutá `~/.local/bin/restore-alsa-mic-controls --save-profile` y confirmá la escritura. El restore usa este perfil; solo recurre a `/var/lib/alsa/asound.state` si el archivo de perfil no existe.
+
 ## Adaptar a tu equipo
 
 Estos valores reflejan el equipo para el que se preparó esta configuración. Antes de aplicarla en otro equipo, revisá y ajustá:
